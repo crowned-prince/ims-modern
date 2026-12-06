@@ -67,7 +67,7 @@ It only runs on PCs where a compatible Microsoft Edge WebView2 Runtime is alread
 For a no-install portable release, rebuild with the x64 WebView2 Fixed Version runtime folder present.
 '@
 }
-
+Remove-Item -LiteralPath (Join-Path $output 'IMS.Modern.pdb') -Force -ErrorAction SilentlyContinue
 Write-Host 'Creating portable ZIP...'
 Compress-Archive -Path (Join-Path $output '*') -DestinationPath $zipPath -CompressionLevel Optimal
 Write-Host ''
