@@ -1,0 +1,33 @@
+# User-supplied original artifacts: bundled in this private source ZIP, excluded from Git by default
+/Original/
+/OriginalVBA/
+/legacy/*.xlsm
+/legacy/*.zip
+
+# Local business data and private backups
+*.db
+*.sqlite
+*.sqlite3
+IMS Backups/
+
+# Build outputs and local developer files
+bin/
+obj/
+publish/
+.vs/
+*.user
+*.suo
+*.log
+
+/release/
+/WebView2Runtime/
+*.cab
+
+release/
+WebView2Runtime/
+bin/
+obj/
+*.db
+*.sqlite
+*.sqlite3
+*.pdb

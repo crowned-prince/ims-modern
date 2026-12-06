@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>IMS Modern</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+
+  <main id="connectScreen" class="gate-screen">
+    <div class="gate-card connection-card">
+      <div class="brand-lockup"><div class="brand-mark">I</div><div><div class="brand-name">IMS <span>Modern</span></div><div class="brand-sub">INVENTORY MANAGEMENT SYSTEM</div></div></div>
+      <div class="gate-intro"><span class="eyebrow">YOUR STORE. ONE CONTROL CENTRE.</span><h1>Choose where your<br><em>data lives.</em></h1><p>Connect the Excel workbook you already use, or create a local database for computers that do not have Excel installed.</p></div>
+      <div class="connection-options">
+        <button class="connection-option" data-action="connect-excel"><span class="option-icon excel-icon">X</span><span class="option-copy"><strong>Connect to Excel workbook</strong><small>Use your existing IMS.xlsm and its current tables</small></span><span class="option-arrow">↗</span></button>
+        <button class="connection-option" data-action="connect-sqlite"><span class="option-icon db-icon">▤</span><span class="option-copy"><strong>Use a local database</strong><small>Create or open an SQLite file — no Excel required</small></span><span class="option-arrow">↗</span></button>
+      </div>
+      <div class="gate-foot"><span class="status-dot"></span> PRIVATE DESKTOP WORKSPACE <span class="gate-version">SOURCE EDITION · 1.0.0-rc1</span></div>
+    </div>
+  </main>
+
+  <main id="authScreen" class="gate-screen hidden">
+    <div class="gate-card auth-card">
+      <div class="brand-lockup"><div class="brand-mark">I</div><div><div class="brand-name">IMS <span>Modern</span></div><div class="brand-sub">SECURE WORKSPACE</div></div></div>
+      <div id="authContext" class="auth-context"></div>
+      <form id="loginForm" class="auth-form hidden">
+        <div class="gate-intro compact"><span class="eyebrow">WELCOME BACK</span><h1>Sign in to<br><em>your workspace.</em></h1><p>Your role controls which areas you can access.</p></div>
+        <label>Username<input name="username" autocomplete="username" required maxlength="30" placeholder="Your username"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
+        <button class="primary-button wide" type="submit">Sign in <span>→</span></button>
+        <button class="text-button" type="button" data-action="change-source">Change data source</button>
+      </form>
+      <form id="setupForm" class="auth-form hidden">
+        <div class="gate-intro compact"><span class="eyebrow">FIRST-TIME SETUP</span><h1>Create your<br><em>administrator.</em></h1><p>This account controls access to the whole system. Use a strong, unique passphrase.</p></div>
+        <label>Full name<input name="fullName" required maxlength="80" placeholder="Your name"></label>
+        <label>Administrator username<input name="username" required minlength="3" maxlength="30" autocomplete="username" placeholder="At least 3 characters"></label>
+        <label>Password<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password" placeholder="10+ characters"></label>
+        <button class="primary-button wide" type="submit">Create administrator <span>→</span></button>
+        <button class="text-button" type="button" data-action="change-source">Change data source</button>
+      </form>
+      <div id="inconsistentBox" class="warning-panel hidden"><strong>Administrator setup needs attention</strong><p>This data source contains accounts but no active administrator, or has an old setup marker. Restore a trusted backup rather than creating another first-run account.</p><button class="text-button" data-action="change-source">Choose another data source</button></div>
+      <div class="gate-foot"><span class="status-dot"></span><span id="backendLabel">DATA SOURCE CONNECTED</span><span class="gate-version">SESSION TIMEOUT · 25 MIN</span></div>
+    </div>
+  </main>
+
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><div class="brand-mark small">I</div><div><div class="brand-name">IMS <span>Modern</span></div><div class="brand-sub">INVENTORY SYSTEM</div></div></div>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav id="mainNav" class="main-nav"></nav>
+      <div class="sidebar-bottom">
+        <div class="connection-chip"><span class="status-dot"></span><span id="connectionChip">Connected</span></div>
+        <button class="sidebar-user" data-action="password"><span class="user-avatar" id="userAvatar">U</span><span class="user-meta"><strong id="userName">User</strong><small id="userRole">ROLE</small></span><span class="user-menu">•••</span></button>
+        <button class="logout-button" data-action="logout">↪ <span>Sign out</span></button>
+      </div>
+    </aside>
+
+    <section class="main-area">
+      <header class="topbar"><div><div class="breadcrumb" id="breadcrumb">OVERVIEW / DASHBOARD</div><h2 id="pageTitle">Dashboard</h2></div><div class="topbar-right"><span class="today-label" id="todayLabel"></span><button class="icon-button" title="Refresh" data-action="refresh">↻</button><button class="top-avatar" id="topAvatar">U</button></div></header>
+      <main id="pageContent" class="page-content"></main>
+    </section>
+  </div>
+
+  <div id="modalLayer" class="modal-layer hidden"><div id="modalCard" class="modal-card"></div></div>
+  <div id="toastRegion" class="toast-region" aria-live="polite"></div>
+</body>
+</html>
