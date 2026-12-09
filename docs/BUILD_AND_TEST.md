@@ -66,3 +66,14 @@ Do not run first-time writes against the only live workbook/database. Copy both 
 ## Current verification status
 
 See `QA_REPORT.md`. The preparation host can run Python, Node and SQLite checks. It cannot run WinForms/WebView2, Excel COM or the .NET Windows target, so Windows runtime/transaction/packaged build tests remain required.
+
+
+## DataBridge sidecar startup diagnostics (rc4)
+
+If the embedded DataBridge does not open, inspect the newest file matching:
+
+```text
+%LOCALAPPDATA%\IMS Modern\Logs\DataBridge-startup-*.log
+```
+
+The log captures the sidecar's startup stdout/stderr and exit status. Keep the whole `DataBridge` folder beside `IMS.Modern.exe`; copying only `IMS.DataBridge.exe` will break the PyInstaller onedir bundle. Rebuild the complete portable package with `build.ps1` after updating source.

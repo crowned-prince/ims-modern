@@ -1,4 +1,4 @@
-# IMS Unified QA report — 2026-12-08
+# IMS Unified QA report — 2026-12-09
 
 ## Source and data checks performed
 
@@ -17,10 +17,12 @@
 - [x] Dashboard chart aggregates guard against non-finite products, sums and differences; the frontend normalizes non-finite chart values before rendering.
 - [x] Shared primary Admin identity stores a PBKDF2 verifier in the Windows user profile and mirrors only the hash into connected data sources; it does not copy plaintext passwords.
 - [x] DataBridge opens inside the IMS host and receives a time-limited, allowlisted business-data snapshot; it does not get user password hashes, settings or audit data.
+- [x] Fixed sidecar launch configuration by removing the `server.portFallback` CLI option, passing Streamlit settings through documented environment variables, and invoking the app entrypoint without CLI config flags.
+- [x] Added sidecar stdout/stderr capture, a per-launch startup log and extended readiness timeout; changed the PyInstaller sidecar to retain standard streams for parent-process capture.
 
 ## Automated tests/checks
 
-- [x] Unified source-level regression suite: 11 passed.
+- [x] Unified source-level regression suite: 11 passed before rc4; the additional DataBridge startup contract suite: 5 passed (16 total source-level tests).
 - [x] DataBridge unit tests: 46 tests discovered; 42 passed.
 - [ ] Four AI SQL-safety tests were skipped because `duckdb` and `sqlglot` are not installed in this offline environment. Attempted dependency installation could not reach the configured package index; the Windows build process installs the declared requirements.
 - [x] `node --check` on the frontend JavaScript.
@@ -29,12 +31,13 @@
 - [x] SQLite database integrity check on the supplied test copy.
 - [x] ZIP integrity checks for the original DataBridge and VBA archive inputs.
 - [x] Source-level regression assertions for sales/purchase default selection, modern and legacy audit behavior, strict transaction inputs, shared Admin identity, dashboard masking, SQL read-only gate and safe table allowlist.
+- [x] Sidecar-launch contract tests confirm the launcher invokes `streamlit run <app.py>` with no Click config flags, host configuration is passed as environment variables, and output capture is enabled.
 
 ## Not completed in this environment
 
 - [ ] C# compilation and NuGet restore — no .NET SDK/compiler is installed in this environment.
 - [ ] WinForms/WebView2 startup and navigation — no Windows desktop runtime is available here.
-- [ ] PyInstaller packaging and local sidecar startup on Windows.
+- [ ] PyInstaller packaging and local sidecar startup on Windows; the rc4 launcher fix is source-tested, but a Windows build is still required to verify the frozen process in the user environment.
 - [ ] Excel COM read/write, workbook save, rollback and patched VBA form compile — require Windows with 64-bit desktop Excel.
 - [ ] Full end-to-end sale/purchase/audit/admin-switch/graph acceptance test on both actual providers.
 - [ ] Backup restore, concurrent-use and independent penetration tests.

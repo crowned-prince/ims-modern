@@ -1,6 +1,6 @@
 # IMS Unified — Modern IMS + DataBridge
 
-**Release:** `1.1.0-rc3` (source release candidate)  
+**Release:** `1.1.0-rc4` (source release candidate)  
 **Platform:** Windows 10/11 x64  
 **Purpose:** one desktop application for IMS operations, data preparation, comparison, import/export and local AI-assisted analysis.
 
@@ -106,7 +106,7 @@ Latest checks recorded in [`docs/QA_REPORT.md`](docs/QA_REPORT.md):
 - DataBridge Python suite: 46 tests discovered, 42 passed; four AI safety tests were skipped because `duckdb` and `sqlglot` are not installed in this offline preparation environment.
 - The attempt to install those missing packages could not reach the package index from this environment. The Windows builder installs all dependencies from `DataBridge\requirements.txt`.
 - JavaScript syntax check, Python source compilation, project XML parsing, workbook schema comparison, SQLite integrity check and archive integrity checks were performed.
-- The Windows C# build, WebView2 runtime, Excel COM read/write/rollback, packaged sidecar startup, actual dashboard/transaction UI and full Windows acceptance matrix are **not verified here**.
+- The Windows C# build, WebView2 runtime, Excel COM read/write/rollback, packaged sidecar startup, actual dashboard/transaction UI and full Windows acceptance matrix are **not verified here**. The rc4 sidecar launcher now uses Streamlit environment configuration and records stdout/stderr to `%LOCALAPPDATA%\IMS Modern\Logs\DataBridge-startup-*.log` to make Windows startup failures diagnosable.
 
 Other limitations: no automatic Excel/SQLite synchronization, no remote multi-user server, no SQLite encryption at rest, no code signing, no auto-updater, no in-app backup restore wizard, and no independent penetration test. Do not treat this source candidate as error-free or certified production software until the missing acceptance tests are completed.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0-rc4 — 2026-12-09
+
+- Fixed DataBridge sidecar startup configuration: removed the unsupported `server.portFallback` CLI flag and stopped passing configuration options through Click argument parsing.
+- Passed Streamlit server settings through documented `STREAMLIT_*` environment variables and kept the launcher command to `streamlit run app.py`.
+- Added captured stdout/stderr and a per-launch diagnostic log under `%LOCALAPPDATA%\IMS Modern\Logs`; startup errors now include the last output lines and log path. Built the helper with a hidden, redirectable console so the C# host can actually collect its output.
+- Increased the sidecar health-startup window to 60 seconds and added regression tests for the launcher and host configuration contract.
+
+
 ## 1.1.0-rc3 — 2026-12-08
 
 - Fixed Audit Log navigation, newest-first ordering, search and CSV export in the modern interface; hardened legacy Audit Log cell/date handling.

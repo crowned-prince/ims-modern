@@ -42,3 +42,7 @@ or cross-PC identity server.
 SECURITY
 Keep your workbook, SQLite files and backups private. Use Windows account
 permissions and disk encryption. No app-local SQLite encryption is provided.
+
+DataBridge startup diagnostics (rc4): if it fails to start, inspect the newest
+%LOCALAPPDATA%\IMS Modern\Logs\DataBridge-startup-*.log file. Keep the entire
+DataBridge folder (including its _internal subfolder) beside IMS.Modern.exe.

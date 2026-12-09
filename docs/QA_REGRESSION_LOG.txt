@@ -1,10 +1,12 @@
 IMS Unified source-level regression checks
-Date: 2026-12-08
+Date: 2026-12-09
 Command: python -m unittest discover -s Tests -v
-Result: 11 passed, 0 failed.
+Result: 11 passed, 0 failed (existing unified contracts).
+Additional command: python -m unittest Tests.test_databridge_startup_contract -v
+Result: 5 passed, 0 failed (DataBridge sidecar launcher/diagnostics contracts).
 
 DataBridge Python test suite
-Command: cd DataBridge && python -m unittest discover -s tests -v
+Command: PYTHONPATH=DataBridge python -m unittest discover -s DataBridge/tests -v
 Result: 46 discovered; 42 passed; 4 skipped because duckdb and sqlglot were not installed in the offline preparation environment.
 
 Additional checks
@@ -15,4 +17,4 @@ Additional checks
 - supplied workbook: 18 sheets, 13 named tables; all 13 profile table names and ordered headers matched; VBA project part present
 
 Not executed
-- .NET build/compile, Windows Forms/WebView2 run, Excel COM read/write and rollback, VBA compile, PyInstaller sidecar bundle, Ollama/AI SQL tests, or full Windows end-to-end acceptance.
+- .NET build/compile, Windows Forms/WebView2 run, Excel COM read/write and rollback, VBA compile, PyInstaller sidecar bundle, Ollama/AI SQL tests, or full Windows end-to-end acceptance. The sidecar startup code is source-tested but cannot be frozen or launched in this Linux environment.

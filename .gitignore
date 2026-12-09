@@ -37,9 +37,13 @@ bin/
 obj/
 release/
 .venv-build/
+.pyinstaller/
 .pyinstaller-work/
 .pyinstaller-dist/
+sidecar-package/
+WebView2Runtime/
 Original/
 UserData/
 *.db
 *.xlsm
+*.cab

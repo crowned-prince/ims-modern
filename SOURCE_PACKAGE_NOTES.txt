@@ -1,4 +1,4 @@
-IMS Unified 1.1.0-rc3 — source release candidate
+IMS Unified 1.1.0-rc4 — source release candidate
 
 This archive contains the merged IMS Modern + IMS DataBridge source, build scripts, tests, documentation and the separate legacy VBA patch files.
 
@@ -7,5 +7,7 @@ Intentionally excluded:
 - The supplied private SQLite database and WAL/SHM files
 - The raw original VBA export ZIP
 - Local backups, logs, build outputs, virtual environments and Python cache files
+
+The rc4 release removes the invalid sidecar CLI flag, sets Streamlit configuration through environment variables, and includes startup stdout/stderr logging.
 
 The archive is SOURCE ONLY. It does not contain a compiled IMS.Modern.exe, a packaged DataBridge sidecar, or the Microsoft WebView2 Fixed Version runtime. Follow docs/BUILD_AND_TEST.md on a Windows x64 build computer. Do not treat this release candidate as compiled, production-certified, or error-free until the Windows acceptance suite passes.

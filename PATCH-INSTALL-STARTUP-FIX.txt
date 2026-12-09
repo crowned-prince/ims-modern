@@ -1,0 +1,35 @@
+IMS DataBridge sidecar startup fix — rc4
+
+This patch fixes the integrated DataBridge launcher and adds startup diagnostics.
+
+IMPORTANT: This is a SOURCE patch, not a replacement EXE. Apply it to the IMS Unified
+source folder, then rebuild the entire Windows portable application. Do not copy only
+the Python launcher into an already-compiled release because the C# process host also
+needs the matching changes.
+
+Files in this patch preserve their repository-relative paths:
+- src/IMS.Modern/DataBridgeHost.cs
+- DataBridge/launch_sidecar.py
+- DataBridge/build_sidecar.ps1
+- Tests/test_databridge_startup_contract.py
+
+Recommended route:
+1. Extract IMS_Unified_1.1.0-rc4_Source.zip into a new folder (preferred), or copy this
+   patch over the matching source files in your existing project.
+2. On a Windows x64 BUILD PC, install the documented .NET 10 SDK and Python 3.11 x64.
+3. Make sure the x64 WebView2 Fixed Version runtime is prepared as described in
+   docs/BUILD_AND_TEST.md.
+4. From the source root, run:
+     Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+     .\build.ps1
+5. Launch the newly built release from release\IMS-Unified-Portable-win-x64.zip.
+
+After launch, if DataBridge still fails, open the newest log matching:
+%LOCALAPPDATA%\IMS Modern\Logs\DataBridge-startup-*.log
+
+Keep the COMPLETE DataBridge folder beside IMS.Modern.exe, including its _internal
+folder. The sidecar uses a one-folder PyInstaller runtime; the EXE alone is not enough.
+
+The patch has source-level launcher/host tests, but this Linux preparation environment
+cannot compile the Windows host, run PyInstaller for Windows, or test WebView2. Always
+build and test with copies of business data before replacing a working/live installation.

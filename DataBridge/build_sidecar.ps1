@@ -37,7 +37,7 @@ $collect = @(
     'PIL','dateutil','yaml','tzlocal','pygments','rich','markdown_it','google.protobuf'
 )
 $pyInstallerArgs = @(
-    '-m','PyInstaller','--noconfirm','--clean','--onedir','--noconsole',
+    '-m','PyInstaller','--noconfirm','--clean','--onedir','--console',
     '--name','IMS.DataBridge',
     '--distpath',$distDirectory,
     '--workpath',$workDirectory,
