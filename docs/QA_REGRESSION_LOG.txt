@@ -1,0 +1,18 @@
+IMS Unified source-level regression checks
+Date: 2026-12-08
+Command: python -m unittest discover -s Tests -v
+Result: 11 passed, 0 failed.
+
+DataBridge Python test suite
+Command: cd DataBridge && python -m unittest discover -s tests -v
+Result: 46 discovered; 42 passed; 4 skipped because duckdb and sqlglot were not installed in the offline preparation environment.
+
+Additional checks
+- node --check src/IMS.Modern/Frontend/app.js: passed
+- python -m compileall -q DataBridge: passed
+- src/IMS.Modern/IMS.Modern.csproj XML parse: passed
+- supplied SQLite copy PRAGMA integrity_check: ok
+- supplied workbook: 18 sheets, 13 named tables; all 13 profile table names and ordered headers matched; VBA project part present
+
+Not executed
+- .NET build/compile, Windows Forms/WebView2 run, Excel COM read/write and rollback, VBA compile, PyInstaller sidecar bundle, Ollama/AI SQL tests, or full Windows end-to-end acceptance.

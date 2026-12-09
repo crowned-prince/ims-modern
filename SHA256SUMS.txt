@@ -1,3 +1,0 @@
-SHA-256 checksums for bundled original inputs:
-3c9d4fd612d49a9a30513266f91472ffea0af3e6de39a0751e90a52e4de3039f  Original/IMS.xlsm
-c20f5018105e6e988ab6b6defef72002929fbd60b574a161181ef70e947a4a16  OriginalVBA/IMS_VBA_Export.zip

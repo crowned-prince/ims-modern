@@ -10,6 +10,7 @@ public sealed class MainForm : Form
 {
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     private readonly ImsApplication _application = new();
+    private readonly DataBridgeHost _dataBridge = new();
     private bool _ready;
 
     public MainForm()
@@ -21,7 +22,11 @@ public sealed class MainForm : Form
         BackColor = Color.FromArgb(10, 15, 25);
         Controls.Add(_web);
         Shown += async (_, _) => await InitializeWebViewAsync();
-        FormClosing += (_, _) => _application.Dispose();
+        FormClosing += (_, _) =>
+        {
+            _dataBridge.Dispose();
+            _application.Dispose();
+        };
     }
 
     private async Task InitializeWebViewAsync()
@@ -30,12 +35,12 @@ public sealed class MainForm : Form
         {
             string userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IMS Modern", "WebView2");
             Directory.CreateDirectory(userData);
-            // Prefer the app-local Fixed Version runtime for a true xcopy/portable release.
-            // If it is absent, WebView2 falls back to the machine's Evergreen installation.
-            string bundledRuntime = Path.Combine(AppContext.BaseDirectory, "WebView2Runtime");
-            string? browserExecutableFolder = File.Exists(Path.Combine(bundledRuntime, "msedgewebview2.exe"))
-                ? bundledRuntime
+            string fixedRuntime = Path.Combine(AppContext.BaseDirectory, "WebView2Runtime");
+            string? browserExecutableFolder = File.Exists(Path.Combine(fixedRuntime, "msedgewebview2.exe"))
+                ? fixedRuntime
                 : null;
+            // Complete portable releases use the app-local Fixed Version runtime.
+            // Developer builds may use an installed Evergreen runtime as a fallback.
             var environment = await CoreWebView2Environment.CreateAsync(browserExecutableFolder, userData);
             await _web.EnsureCoreWebView2Async(environment);
             var core = _web.CoreWebView2;
@@ -48,7 +53,14 @@ public sealed class MainForm : Form
             core.SetVirtualHostNameToFolderMapping("ims.local", Path.Combine(AppContext.BaseDirectory, "Frontend"), CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting += (_, e) =>
             {
-                if (!IsTrustedSource(e.Uri)) e.Cancel = true;
+                if (IsTrustedSource(e.Uri))
+                {
+                    // The DataBridge return link restores the IMS frontend and ends
+                    // the ticketed sidecar session.
+                    if (_dataBridge.IsRunning) _dataBridge.Stop();
+                    return;
+                }
+                if (!_dataBridge.IsTrustedNavigation(e.Uri)) e.Cancel = true;
             };
             core.WebMessageReceived += async (_, e) =>
             {
@@ -65,9 +77,8 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(
                 "IMS Modern could not start its interface.\n\n" +
-                "For a portable release, keep the WebView2Runtime folder beside IMS.Modern.exe. " +
-                "If this is a source build without that folder, the Microsoft Edge WebView2 Evergreen Runtime must be available on this PC.\n\n" +
-                ex.Message,
+                "For a portable build, keep the WebView2Runtime folder beside IMS.Modern.exe. " +
+                "For a development build, make sure the Microsoft Edge WebView2 Evergreen Runtime is available.\n\n" + ex.Message,
                 "IMS Modern - WebView2", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
@@ -104,6 +115,9 @@ public sealed class MainForm : Form
                 case "connection.defaultSqlite":
                     data = UseDefaultSqlite();
                     break;
+                case "databridge.open":
+                    await OpenDataBridgeAsync(id);
+                    return;
                 default:
                     data = _application.Handle(action, payload);
                     break;
@@ -119,6 +133,18 @@ public sealed class MainForm : Form
             Send(new { id, ok = false, error = SafeMessage(ex) });
         }
         await Task.CompletedTask;
+    }
+
+    private async Task OpenDataBridgeAsync(string requestId)
+    {
+        string snapshot = _application.CreateDataBridgeSnapshotJson();
+        if (System.Text.Encoding.UTF8.GetByteCount(snapshot) > 32 * 1024 * 1024)
+            throw new InvalidOperationException("The connected IMS data is too large for the DataBridge in-app snapshot (32 MB maximum). Use a smaller filtered dataset in DataBridge's normal import workflow instead.");
+        Uri launchUri = await _dataBridge.StartAsync(snapshot);
+        Send(new { id = requestId, ok = true, data = new { opened = true } });
+        // Let WebView2 deliver the response to the pending UI request before navigation.
+        await Task.Delay(120);
+        if (_web.CoreWebView2 is not null) _web.CoreWebView2.Navigate(launchUri.ToString());
     }
 
     private object ChooseExcelWorkbook()

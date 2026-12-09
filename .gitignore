@@ -1,33 +1,45 @@
-# User-supplied original artifacts: bundled in this private source ZIP, excluded from Git by default
+# Optional user-supplied source material (keep outside public source control)
 /Original/
 /OriginalVBA/
-/legacy/*.xlsm
-/legacy/*.zip
 
 # Local business data and private backups
+/UserData/
 *.db
 *.sqlite
 *.sqlite3
+*.xlsm
+*.xlsx
+*.csv
+!DataBridge/sample_data/
+!DataBridge/sample_data/*.csv
 IMS Backups/
 
 # Build outputs and local developer files
 bin/
 obj/
 publish/
+release/
 .vs/
 *.user
 *.suo
 *.log
-
-/release/
-/WebView2Runtime/
 *.cab
-
-release/
 WebView2Runtime/
+DataBridge/.venv-build/
+DataBridge/.pyinstaller/
+DataBridge/.pyinstaller-work/
+DataBridge/.pyinstaller-dist/
+DataBridge/sidecar-package/
+__pycache__/
+*.py[cod]
+
 bin/
 obj/
+release/
+.venv-build/
+.pyinstaller-work/
+.pyinstaller-dist/
+Original/
+UserData/
 *.db
-*.sqlite
-*.sqlite3
-*.pdb
+*.xlsm

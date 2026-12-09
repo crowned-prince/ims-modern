@@ -1,0 +1,527 @@
+{
+  "profile_name": "IMS Modern v1.0 compatible schema mapping",
+  "profile_version": 1,
+  "generated_on": "2026-12-08",
+  "data_policy": "Schema metadata only. No business records, credentials, setting values, or audit content are included.",
+  "workbook_kind": "xlsm",
+  "mapping_notes": [
+    "Excel tblStockMovements maps to SQLite Inventory.",
+    "SQLite AuditLog has an additional AuditId integer primary key not present in the Excel ListObject.",
+    "SQLite Settings has two additional SettingKey entries; values are deliberately not stored in this profile.",
+    "SQLite contains no declared foreign-key constraints; DataBridge applies logical relationship validation."
+  ],
+  "policies": {
+    "master_import_entities": [
+      "products",
+      "categories",
+      "suppliers",
+      "customers"
+    ],
+    "transaction_write_entities": [],
+    "protected_entities": [
+      "users",
+      "settings",
+      "audit_log"
+    ],
+    "stock_rule": "Products must be imported with zero stock; receive/adjust stock through IMS Modern so the Inventory ledger is updated.",
+    "snapshot_direction": "SQLite to a new Excel workbook copy only. Source files remain untouched."
+  },
+  "tables": [
+    {
+      "entity": "users",
+      "excel_table": "tblUsers",
+      "worksheet": "Users",
+      "sqlite_table": "Users",
+      "write_policy": "blocked",
+      "excel_columns": [
+        "UserID",
+        "Username",
+        "Password",
+        "FullName",
+        "Role",
+        "Status",
+        "CreatedDate"
+      ],
+      "sqlite_columns": [
+        "UserID",
+        "Username",
+        "Password",
+        "FullName",
+        "Role",
+        "Status",
+        "CreatedDate"
+      ],
+      "sqlite_column_types": {
+        "UserID": "TEXT",
+        "Username": "TEXT",
+        "Password": "TEXT",
+        "FullName": "TEXT",
+        "Role": "TEXT",
+        "Status": "TEXT",
+        "CreatedDate": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "UserID"
+      ],
+      "protected_from_snapshot": true
+    },
+    {
+      "entity": "products",
+      "excel_table": "tblProducts",
+      "worksheet": "Products",
+      "sqlite_table": "Products",
+      "write_policy": "master",
+      "excel_columns": [
+        "ProductID",
+        "Barcode",
+        "ProductName",
+        "Category",
+        "Brand",
+        "SupplierID",
+        "PurchasePrice",
+        "SellingPrice",
+        "Stock",
+        "MinStock",
+        "MaxStock",
+        "Unit",
+        "ExpiryDate",
+        "Description",
+        "Status",
+        "CreatedDate"
+      ],
+      "sqlite_columns": [
+        "ProductID",
+        "Barcode",
+        "ProductName",
+        "Category",
+        "Brand",
+        "SupplierID",
+        "PurchasePrice",
+        "SellingPrice",
+        "Stock",
+        "MinStock",
+        "MaxStock",
+        "Unit",
+        "ExpiryDate",
+        "Description",
+        "Status",
+        "CreatedDate"
+      ],
+      "sqlite_column_types": {
+        "ProductID": "TEXT",
+        "Barcode": "TEXT",
+        "ProductName": "TEXT",
+        "Category": "TEXT",
+        "Brand": "TEXT",
+        "SupplierID": "TEXT",
+        "PurchasePrice": "REAL",
+        "SellingPrice": "REAL",
+        "Stock": "REAL",
+        "MinStock": "REAL",
+        "MaxStock": "REAL",
+        "Unit": "TEXT",
+        "ExpiryDate": "TEXT",
+        "Description": "TEXT",
+        "Status": "TEXT",
+        "CreatedDate": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "ProductID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "categories",
+      "excel_table": "tblCategories",
+      "worksheet": "Categories",
+      "sqlite_table": "Categories",
+      "write_policy": "master",
+      "excel_columns": [
+        "CategoryID",
+        "CategoryName",
+        "Description"
+      ],
+      "sqlite_columns": [
+        "CategoryID",
+        "CategoryName",
+        "Description"
+      ],
+      "sqlite_column_types": {
+        "CategoryID": "TEXT",
+        "CategoryName": "TEXT",
+        "Description": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "CategoryID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "suppliers",
+      "excel_table": "tblSuppliers",
+      "worksheet": "Suppliers",
+      "sqlite_table": "Suppliers",
+      "write_policy": "master",
+      "excel_columns": [
+        "SupplierID",
+        "SupplierName",
+        "ContactPerson",
+        "Phone",
+        "Email",
+        "Address",
+        "TotalPurchases",
+        "CreatedDate"
+      ],
+      "sqlite_columns": [
+        "SupplierID",
+        "SupplierName",
+        "ContactPerson",
+        "Phone",
+        "Email",
+        "Address",
+        "TotalPurchases",
+        "CreatedDate"
+      ],
+      "sqlite_column_types": {
+        "SupplierID": "TEXT",
+        "SupplierName": "TEXT",
+        "ContactPerson": "TEXT",
+        "Phone": "TEXT",
+        "Email": "TEXT",
+        "Address": "TEXT",
+        "TotalPurchases": "REAL",
+        "CreatedDate": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "SupplierID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "customers",
+      "excel_table": "tblCustomers",
+      "worksheet": "Customers",
+      "sqlite_table": "Customers",
+      "write_policy": "master",
+      "excel_columns": [
+        "CustomerID",
+        "CustomerName",
+        "Phone",
+        "Email",
+        "Address",
+        "TotalSpent",
+        "RegistrationDate"
+      ],
+      "sqlite_columns": [
+        "CustomerID",
+        "CustomerName",
+        "Phone",
+        "Email",
+        "Address",
+        "TotalSpent",
+        "RegistrationDate"
+      ],
+      "sqlite_column_types": {
+        "CustomerID": "TEXT",
+        "CustomerName": "TEXT",
+        "Phone": "TEXT",
+        "Email": "TEXT",
+        "Address": "TEXT",
+        "TotalSpent": "REAL",
+        "RegistrationDate": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "CustomerID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "sales",
+      "excel_table": "tblSales",
+      "worksheet": "Sales",
+      "sqlite_table": "Sales",
+      "write_policy": "transaction",
+      "excel_columns": [
+        "SaleID",
+        "InvoiceNo",
+        "CustomerID",
+        "SaleDate",
+        "Subtotal",
+        "Discount",
+        "Tax",
+        "GrandTotal",
+        "UserID"
+      ],
+      "sqlite_columns": [
+        "SaleID",
+        "InvoiceNo",
+        "CustomerID",
+        "SaleDate",
+        "Subtotal",
+        "Discount",
+        "Tax",
+        "GrandTotal",
+        "UserID"
+      ],
+      "sqlite_column_types": {
+        "SaleID": "TEXT",
+        "InvoiceNo": "TEXT",
+        "CustomerID": "TEXT",
+        "SaleDate": "TEXT",
+        "Subtotal": "REAL",
+        "Discount": "REAL",
+        "Tax": "REAL",
+        "GrandTotal": "REAL",
+        "UserID": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "SaleID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "sale_details",
+      "excel_table": "tblSaleDetails",
+      "worksheet": "SaleDetails",
+      "sqlite_table": "SaleDetails",
+      "write_policy": "transaction",
+      "excel_columns": [
+        "SaleDetailID",
+        "SaleID",
+        "ProductID",
+        "Quantity",
+        "Price",
+        "CostPrice",
+        "Discount",
+        "Total"
+      ],
+      "sqlite_columns": [
+        "SaleDetailID",
+        "SaleID",
+        "ProductID",
+        "Quantity",
+        "Price",
+        "CostPrice",
+        "Discount",
+        "Total"
+      ],
+      "sqlite_column_types": {
+        "SaleDetailID": "TEXT",
+        "SaleID": "TEXT",
+        "ProductID": "TEXT",
+        "Quantity": "REAL",
+        "Price": "REAL",
+        "CostPrice": "REAL",
+        "Discount": "REAL",
+        "Total": "REAL"
+      },
+      "sqlite_primary_key": [
+        "SaleDetailID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "purchases",
+      "excel_table": "tblPurchases",
+      "worksheet": "Purchases",
+      "sqlite_table": "Purchases",
+      "write_policy": "transaction",
+      "excel_columns": [
+        "PurchaseID",
+        "SupplierID",
+        "PurchaseDate",
+        "TotalCost",
+        "UserID"
+      ],
+      "sqlite_columns": [
+        "PurchaseID",
+        "SupplierID",
+        "PurchaseDate",
+        "TotalCost",
+        "UserID"
+      ],
+      "sqlite_column_types": {
+        "PurchaseID": "TEXT",
+        "SupplierID": "TEXT",
+        "PurchaseDate": "TEXT",
+        "TotalCost": "REAL",
+        "UserID": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "PurchaseID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "purchase_details",
+      "excel_table": "tblPurchaseDetails",
+      "worksheet": "PurchaseDetails",
+      "sqlite_table": "PurchaseDetails",
+      "write_policy": "transaction",
+      "excel_columns": [
+        "PurchaseDetailID",
+        "PurchaseID",
+        "ProductID",
+        "Quantity",
+        "PurchasePrice",
+        "Total"
+      ],
+      "sqlite_columns": [
+        "PurchaseDetailID",
+        "PurchaseID",
+        "ProductID",
+        "Quantity",
+        "PurchasePrice",
+        "Total"
+      ],
+      "sqlite_column_types": {
+        "PurchaseDetailID": "TEXT",
+        "PurchaseID": "TEXT",
+        "ProductID": "TEXT",
+        "Quantity": "REAL",
+        "PurchasePrice": "REAL",
+        "Total": "REAL"
+      },
+      "sqlite_primary_key": [
+        "PurchaseDetailID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "stock_movements",
+      "excel_table": "tblStockMovements",
+      "worksheet": "Inventory",
+      "sqlite_table": "Inventory",
+      "write_policy": "transaction",
+      "excel_columns": [
+        "MovementID",
+        "MovementDate",
+        "ProductID",
+        "MovementType",
+        "Quantity",
+        "StockAfter",
+        "ReferenceID",
+        "UserID"
+      ],
+      "sqlite_columns": [
+        "MovementID",
+        "MovementDate",
+        "ProductID",
+        "MovementType",
+        "Quantity",
+        "StockAfter",
+        "ReferenceID",
+        "UserID"
+      ],
+      "sqlite_column_types": {
+        "MovementID": "TEXT",
+        "MovementDate": "TEXT",
+        "ProductID": "TEXT",
+        "MovementType": "TEXT",
+        "Quantity": "REAL",
+        "StockAfter": "REAL",
+        "ReferenceID": "TEXT",
+        "UserID": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "MovementID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "expenses",
+      "excel_table": "tblExpenses",
+      "worksheet": "Expenses",
+      "sqlite_table": "Expenses",
+      "write_policy": "transaction",
+      "excel_columns": [
+        "ExpenseID",
+        "ExpenseDate",
+        "Category",
+        "Description",
+        "Amount",
+        "UserID"
+      ],
+      "sqlite_columns": [
+        "ExpenseID",
+        "ExpenseDate",
+        "Category",
+        "Description",
+        "Amount",
+        "UserID"
+      ],
+      "sqlite_column_types": {
+        "ExpenseID": "TEXT",
+        "ExpenseDate": "TEXT",
+        "Category": "TEXT",
+        "Description": "TEXT",
+        "Amount": "REAL",
+        "UserID": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "ExpenseID"
+      ],
+      "protected_from_snapshot": false
+    },
+    {
+      "entity": "settings",
+      "excel_table": "tblSettings",
+      "worksheet": "Settings",
+      "sqlite_table": "Settings",
+      "write_policy": "blocked",
+      "excel_columns": [
+        "SettingKey",
+        "SettingValue"
+      ],
+      "sqlite_columns": [
+        "SettingKey",
+        "SettingValue"
+      ],
+      "sqlite_column_types": {
+        "SettingKey": "TEXT",
+        "SettingValue": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "SettingKey"
+      ],
+      "protected_from_snapshot": true
+    },
+    {
+      "entity": "audit_log",
+      "excel_table": "tblAuditLog",
+      "worksheet": "AuditLog",
+      "sqlite_table": "AuditLog",
+      "write_policy": "blocked",
+      "excel_columns": [
+        "LogDate",
+        "LogTime",
+        "Username",
+        "Action",
+        "RecordID",
+        "Description"
+      ],
+      "sqlite_columns": [
+        "AuditId",
+        "LogDate",
+        "LogTime",
+        "Username",
+        "Action",
+        "RecordID",
+        "Description"
+      ],
+      "sqlite_column_types": {
+        "AuditId": "INTEGER",
+        "LogDate": "TEXT",
+        "LogTime": "TEXT",
+        "Username": "TEXT",
+        "Action": "TEXT",
+        "RecordID": "TEXT",
+        "Description": "TEXT"
+      },
+      "sqlite_primary_key": [
+        "AuditId"
+      ],
+      "protected_from_snapshot": true
+    }
+  ]
+}

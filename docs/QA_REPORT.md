@@ -1,30 +1,44 @@
-# Preparation QA report — 2026-12-06
+# IMS Unified QA report — 2026-12-08
 
-## Checks completed in the packaging environment
+## Source and data checks performed
 
-- [x] Opened the supplied `Original/IMS.xlsm` read-only and confirmed 18 worksheet names and 13 Excel ListObjects.
-- [x] Parsed all 13 connector table definitions from `ImsSchema.cs` and matched each table name, worksheet, column count, and column order against the supplied workbook. No schema mismatches were found.
-- [x] Confirmed the supplied workbook's Users, Products, Suppliers, Customers, Sales, SaleDetails, Purchases, PurchaseDetails, Inventory, Expenses and AuditLog tables contain no business records; Categories has seven records and Settings has 27 records.
-- [x] Preserved the supplied workbook byte-for-byte in `Original/IMS.xlsm` and the raw VBA export ZIP byte-for-byte in `OriginalVBA/IMS_VBA_Export.zip`; SHA-256 values match `SHA256SUMS.txt`.
-- [x] Preserved the supplied VBA component export; the source ZIP contains 114 entries.
-- [x] `node --check src/IMS.Modern/Frontend/app.js` completed without syntax errors.
-- [x] Parsed the WinForms project `.csproj` XML successfully.
-- [x] Verified the original VBA ZIP with `unzip -t`; no compressed-data errors.
-- [x] Checked Git ignore rules for the original workbook, raw VBA ZIP and extracted VBA modules; all are excluded from commits by default.
-- [x] Added portable launchers (`Open IMS.vbs`, `Start IMS.cmd`) and a self-contained x64 publishing script.
-- [x] Added support for an app-local WebView2 Fixed Version runtime and a preparation script for Microsoft's x64 CAB package.
-- [x] Added packaging of the supplied workbook copy as `Workbook\IMS.xlsm` in the portable output.
-- [x] Re-ran `node --check src/IMS.Modern/Frontend/app.js`; frontend syntax remains valid.
+- [x] Read the supplied IMS DataBridge README and integrated the existing DataBridge 1.2 source package into the unified desktop solution.
+- [x] Verified the actual SQLite file's `PRAGMA integrity_check` result is `ok` before using it as the private test input.
+- [x] Compared the 13 named Excel tables and their headers/order with the connector schema profile.
+- [x] Confirmed the unified public source archive can exclude the user-supplied workbook, original VBA export and private SQLite database.
+- [x] Inspected the original VBA: purchase supplier list starts with a blank-ID `(None)` row; the previous startup code left the combo at `ListIndex = -1`. Added a helper to choose the first real supplier.
+- [x] Added an idempotent non-interactive Walk-in Customer bootstrap and a valid-customer fallback to the legacy sales form.
+- [x] Hardened legacy Audit Log text/date conversion against Excel Error, Null and Empty cell values.
+- [x] Added strict parsing for modern sale/purchase numeric values and purchase date before writes; added finite-total checks.
+- [x] Added category graph labels referenced by products but missing from the categories table.
+- [x] Masked Staff dashboard revenue/profit/purchase/cost metrics in the service response and front end.
+- [x] Added a VBA patch install guide and a Windows acceptance-test matrix.
+- [x] Modern Audit Log now sorts by date/time newest-first and includes working text search and CSV export.
+- [x] Dashboard chart aggregates guard against non-finite products, sums and differences; the frontend normalizes non-finite chart values before rendering.
+- [x] Shared primary Admin identity stores a PBKDF2 verifier in the Windows user profile and mirrors only the hash into connected data sources; it does not copy plaintext passwords.
+- [x] DataBridge opens inside the IMS host and receives a time-limited, allowlisted business-data snapshot; it does not get user password hashes, settings or audit data.
 
-## Checks not completed
+## Automated tests/checks
 
-- [ ] C# compilation / NuGet restore — the preparation environment has no .NET SDK/compiler installed.
-- [ ] PowerShell execution of the portable build and runtime preparation scripts — PowerShell is not available in this environment.
-- [ ] Windows Forms/WebView2 launch — this environment is not Windows and has no WebView2 runtime.
-- [ ] Fixed Version runtime extraction and Windows 10 AppContainer ACL launch test — requires Windows and Microsoft's x64 CAB package.
-- [ ] Excel COM read/write and rollback test — requires Windows with 64-bit desktop Excel.
-- [ ] SQLite workflow integration test using the compiled C# application.
-- [ ] Role/security penetration review and full end-to-end acceptance test.
-- [ ] Production backup/restore and concurrent-use tests.
+- [x] Unified source-level regression suite: 11 passed.
+- [x] DataBridge unit tests: 46 tests discovered; 42 passed.
+- [ ] Four AI SQL-safety tests were skipped because `duckdb` and `sqlglot` are not installed in this offline environment. Attempted dependency installation could not reach the configured package index; the Windows build process installs the declared requirements.
+- [x] `node --check` on the frontend JavaScript.
+- [x] Python source compilation for DataBridge and its tests.
+- [x] XML parsing of the WinForms `.csproj`.
+- [x] SQLite database integrity check on the supplied test copy.
+- [x] ZIP integrity checks for the original DataBridge and VBA archive inputs.
+- [x] Source-level regression assertions for sales/purchase default selection, modern and legacy audit behavior, strict transaction inputs, shared Admin identity, dashboard masking, SQL read-only gate and safe table allowlist.
 
-This report is a packaging-time record, not a certification. The current downloadable source package contains the launcher/build scripts, not a compiled EXE or the large Microsoft WebView2 runtime CAB. Run `build.ps1` on Windows after preparing the Fixed Version runtime to create the actual no-install end-user ZIP. Complete `docs/TEST-PLAN.md` on Windows before live use.
+## Not completed in this environment
+
+- [ ] C# compilation and NuGet restore — no .NET SDK/compiler is installed in this environment.
+- [ ] WinForms/WebView2 startup and navigation — no Windows desktop runtime is available here.
+- [ ] PyInstaller packaging and local sidecar startup on Windows.
+- [ ] Excel COM read/write, workbook save, rollback and patched VBA form compile — require Windows with 64-bit desktop Excel.
+- [ ] Full end-to-end sale/purchase/audit/admin-switch/graph acceptance test on both actual providers.
+- [ ] Backup restore, concurrent-use and independent penetration tests.
+
+## Release conclusion
+
+This package is a reviewed **source release candidate**, not a compiled Windows application and not a zero-error or production certification. The legacy form fixes are source patches and still need import/compile/test in Excel. Run `docs/BUILD_AND_TEST.md` on Windows using copies of the workbook/database before using this software for live business transactions.

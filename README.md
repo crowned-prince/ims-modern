@@ -1,156 +1,128 @@
-# IMS Modern — open-source desktop IMS (source release)
+# IMS Unified — Modern IMS + DataBridge
 
-A Windows desktop interface for the Inventory Management System supplied in `Original/IMS.xlsm` and `OriginalVBA/IMS_VBA_Export.zip`. The interface is built with HTML, CSS and JavaScript inside Microsoft Edge WebView2; a C# WinForms host performs all data access and enforces business rules and user permissions.
+**Release:** `1.1.0-rc3` (source release candidate)  
+**Platform:** Windows 10/11 x64  
+**Purpose:** one desktop application for IMS operations, data preparation, comparison, import/export and local AI-assisted analysis.
 
-**Release status: source release / integration candidate (`1.0.0-rc1`). It is not certified production-ready.** The JavaScript syntax was checked, the source workbook's tables/columns were matched to the connector schema, and the package was statically reviewed. A Windows .NET build, WebView2 runtime test, Excel COM integration test, SQLite workflow test, restore test and full role-acceptance test have not been run in this environment. Do not use it as the only copy of important business records until those tests pass.
+> **Release status:** this is an integration/source candidate, not a certified production release. JavaScript and Python source checks and the available DataBridge tests have been run. This Linux preparation environment has no Windows/.NET compiler, Excel COM or WebView2 runtime, so the native application has not been compiled or end-to-end tested here. Do not use it as the only copy of important business data until the Windows acceptance tests pass.
 
-## What is included
+## What is combined
 
-### Main workflows
+The unified desktop shell contains two cooperating parts:
 
-- First-run setup for the first active administrator; later sign-in for existing users.
-- User administration: create/update users, assign `ADMIN`, `MANAGER` or `STAFF`, activate/disable accounts and reset a user's password.
-- Products: barcode, category, brand, supplier, purchase/selling price, opening stock, stock limits, unit, expiry, status and description.
-- Categories: create, rename, update and safe delete; renaming a category updates the products using its old category label.
-- Stock: current stock, low/out-of-stock views, counted-stock adjustments and movement history.
-- Sales/POS: customer selection, barcode quick-add, multiple line items, line and invoice discounts, tax settings, stock validation, invoice numbering, stock decrement, customer totals and printable invoices.
-- Purchases: supplier selection, multiple items, received stock, purchase history, supplier totals and stock movement records.
-- Customers and suppliers: contact records and linked transaction totals.
-- Expenses: date, category, description and amount.
-- Dashboard: date periods, hourly/daily/monthly trends, sales by category, inventory by category, low stock and recent sales. Staff receives reduced financial information in keeping with the supplied workbook's role rules.
-- Reports: daily/weekly/monthly/yearly sales, sales by product/customer, daily/monthly purchases, purchases by supplier, current/low/out-of-stock inventory, stock movement and profit/loss.
-- Administration: audit history, store settings, password change, local backups and health checks.
-- CSV export of the audit log; printable report and invoice layouts.
+1. **IMS Modern** — a C# WinForms host with a local HTML/CSS/JavaScript interface, server-side business rules and Excel/SQLite data providers.
+2. **IMS DataBridge 1.2** — the existing local data-preparation workspace (Streamlit/Python), packaged as a sidecar and opened inside the same WebView2 window. It supports file/database import, profiling, cleaning, joins/appends, schema mapping, staged exports and read-only AI analysis.
 
-Some legacy VBA screens and utility details are not reproduced one-for-one. In particular, the current UI does not provide an in-app restore wizard, push notifications, a multi-computer server mode, or an automatic two-way Excel/SQLite synchronizer. See `docs/FEATURE-MAP.md` and `docs/TEST-PLAN.md`.
+The DataBridge module is no longer a separate user-facing application to launch manually after a proper Windows build. IMS Modern starts it and supplies a temporary, sanitized snapshot of the currently connected IMS data. The sidecar is bound to loopback and is stopped when the user returns to IMS.
 
-## Choose where the data lives
+## Main IMS workflows
 
-At launch, the app offers two separate modes:
+- First administrator setup and sign-in; user administration with `ADMIN`, `MANAGER` and `STAFF` roles.
+- Product and category catalogue, barcode lookup, stock adjustment, low-stock and stock-movement history.
+- Sales/POS with selected customer, cart lines, validation, invoice numbering, stock deduction, customer totals and invoice print/re-open.
+- Purchases with selected supplier, cart lines, validation, stock receipt, supplier totals and stock movement ledger.
+- Customers, suppliers, expenses, reports, dashboard charts, settings, backups, health checks and audit history.
+- Audit Log is available from the Admin navigation. The separate legacy VBA patch also hardens the old Audit Log form.
+- Sales and purchase writes validate the selected party independently from cart contents, reject invalid/non-finite values and commit the invoice/purchase plus stock and audit changes as one store batch.
+- Dashboard category summaries also include category labels found on products if an older workbook has an orphan category label. Staff dashboard financial totals and charts are masked/restricted.
 
-### 1. Connect to an existing Excel workbook
+## Data sources and the Admin account
 
-- Select the `.xlsm` workbook you want to use. Start with a **copy** of your original file for testing.
-- This mode requires Windows and 64-bit Microsoft Excel installed.
-- The host starts a private hidden Excel COM process, opens the selected workbook with Excel macro execution disabled, checks the expected table names and column names, and then reads/writes those table values.
-- All modern-app changes are saved to the workbook as each operation is committed.
-- **Important:** this release uses its C# data/business layer to update the workbook tables. It does not call or run the old VBA macros/UserForms. The existing VBA code remains in `OriginalVBA/IMS_VBA_Export/` for reference and for continuing to open the workbook in Excel outside the modern app.
-- Close IMS Modern before opening the connected workbook in Excel. Do not edit the same workbook in Excel while IMS Modern is connected.
-- The source workbook is copied into this package unchanged. It currently contains default categories and settings; the inspected workbook had no populated user, product, supplier, customer, sales, purchase or expense records. Check your own workbook before sharing it.
+### Excel workbook
 
-### 2. Local SQL database (SQLite)
+- Connect to an existing macro-enabled `.xlsm` workbook copy. The modern Excel connector intentionally requires the workbook tables and keeps the VBA project in the `.xlsm` file.
+- Requires Windows and **64-bit desktop Microsoft Excel**. The connector uses a private hidden Excel automation instance, validates the expected table schema and disables macro execution.
+- The C# business layer edits workbook tables; it does **not** invoke the old VBA macros/UserForms. A separate patch bundle is provided for people who still open the original workbook in Excel.
+- Close the connected workbook in other Excel windows while IMS owns it.
 
-- Choose a new or existing `.db` / `.sqlite` file. The app creates the database structure when it is first opened.
-- This works on a PC with no Microsoft Excel installation.
-- SQLite is a real local SQL database, but this mode is a **single-computer/local-file** deployment, not a server database. Do not put the active SQLite database on a shared network folder for multiple people to write to.
-- Excel and SQLite are independent data sources. Switching to SQLite does not automatically copy records from Excel, and changes made in one source do not synchronize to the other.
-- The local SQLite file is not encrypted by this project. Windows file permissions and BitLocker/device encryption should protect the file and its backups.
+### SQLite database
 
-## Windows requirements and portable run mode
+- Connect to an existing `.db`/`.sqlite` file or create a new local database.
+- Does not require Excel. This is a single-computer local-file mode, not a multi-PC server database.
 
-- Windows 10/11 x64.
-- .NET 10 SDK is needed only on the machine that builds the release. The published application carries the .NET runtime, so end users do not install .NET.
-- WebView2 is required by the embedded interface. A complete portable release bundles Microsoft's x64 Fixed Version runtime beside the app; this avoids a separate WebView2 installation. Microsoft notes that Fixed Version binaries add more than 250 MB, do not auto-update, and must be updated by the app publisher: [runtime distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
-- Excel mode only: 64-bit Microsoft Excel desktop. A user without Excel can choose SQLite mode.
+### Switching and combining
 
-The project targets .NET 10 LTS; Microsoft's published lifecycle lists support through 14 November 2028: [Microsoft .NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy).
+Excel and SQLite are selectable data sources; the main IMS application connects to one source at a time. It does not continuously synchronize the two or silently convert file formats. Use DataBridge to inspect/compare a workbook and SQLite file, map fields, validate imports and export staged copies. Transaction tables (sales, purchases, sale lines, purchase lines, stock movements and audit records) must be created by IMS transaction workflows, not bulk-imported around the business rules.
 
-## Build a portable no-install release on Windows
+When DataBridge is opened from IMS Modern, it receives a **sanitized, read-only snapshot** of approved business fields from the active data source. It does not receive password hashes, settings, audit log rows or customer/supplier contact details, and it does not get a live database connection or Excel COM object. DataBridge edits its workspace and creates reviewed output copies; it does not write those changes directly back to the live IMS database.
 
-The source ZIP does not contain Microsoft's large WebView2 runtime binaries. Download the **x64 Fixed Version** `.cab` from the [official Microsoft WebView2 download page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), then prepare and publish the portable folder:
+### One primary Admin login
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\scripts\Prepare-WebView2Runtime.ps1 -CabPath "C:\path\to\Microsoft.WebView2.FixedVersionRuntime.x64.cab"
-.\build.ps1
-```
+The primary `ADMIN` credential is maintained in a small identity database under the current Windows user's `%LOCALAPPDATA%` profile. That same Admin username/password can be used with Excel and SQLite data sources opened by that Windows profile. A PBKDF2-HMAC-SHA256 verifier (salted password hash) is mirrored into each connected source's `Users` table; the plaintext password is not copied into those business databases. A source that was disconnected receives the current verifier the next time it is connected. This is **not** a cloud or cross-PC identity server. Other staff/manager accounts remain specific to their data source.
 
-The build machine needs the .NET 10 SDK and internet access for NuGet restore. The build also copies your supplied workbook to `Workbook\IMS.xlsm` inside the portable folder, so Excel users can select it. Treat each user's workbook copy as that user's own data file; this local app does not synchronize separate copies. It creates:
+If the first source already has an active legacy Admin, the app adopts that account's existing hash; it does not invent or reveal a default password. Sign in with the existing credential and the old supported 16-hex hash is upgraded after successful verification. If the same Admin username is already assigned to a non-Admin account in another database, the app stops and asks for that conflict to be resolved rather than silently changing the account's role.
 
-- `release\IMS-Modern-Portable\` — complete x64 app folder.
-- `release\IMS-Modern-Portable-win-x64.zip` — folder ready to share with users.
+## DataBridge and local AI
 
-End users extract the ZIP and double-click `Open IMS.vbs`, `Start IMS.cmd`, or `IMS.Modern.exe`. They do not need .NET, Node.js, Visual Studio, or a separate WebView2 installation. Keep the `WebView2Runtime` folder beside `IMS.Modern.exe`; do not distribute only the executable. The `.NET` and WebView2 runtimes are bundled, not installed system-wide.
+DataBridge supports CSV, TXT, XLSX, XLSM, XLS, JSON, Parquet and SQLAlchemy database connections. It can inspect columns and data quality, clean/convert fields, append or join datasets, validate IMS master-data mappings, and export staged Excel/CSV/SQL outputs.
 
-For a smaller build that relies on WebView2 already being present on every target computer, run `.\build.ps1 -AllowSystemWebView2` in PowerShell. Prefer the complete Fixed Version package for the no-install requirement. The app also checks for a locally bundled runtime first and falls back to the machine's Evergreen runtime if no bundled runtime exists.
+The AI Analyst uses a local **Ollama** service at `http://localhost:11434`; no hosted AI API key is used by this configuration. Install Ollama and download a compatible model separately. The AI generates one read-only `SELECT`, which is checked with DuckDB/sqlglot and executed against the in-memory workspace. It cannot guarantee that model explanations are always correct. Check the displayed SQL and returned data before acting on any recommendation. Accuracy and speed depend on the selected model and your PC.
 
-**Do not double-click `src\IMS.Modern\Frontend\index.html` to run the app.** It is only the user-interface resource. Excel/SQLite access and permissions run in the native C# host; opening the HTML alone will not start the database bridge.
+## Build a portable Windows release
 
-For development from source, open `src\IMS.Modern\IMS.Modern.csproj` in a Visual Studio version that supports the .NET 10 SDK, or run:
+This repository contains source and build scripts; it does **not** contain a precompiled `IMS.Modern.exe`, the full packaged Python sidecar, or the large Microsoft WebView2 Fixed Version runtime. A Windows build computer needs:
 
-```powershell
-dotnet restore .\src\IMS.Modern\IMS.Modern.csproj
-dotnet run --project .\src\IMS.Modern\IMS.Modern.csproj
-```
+- Windows 10/11 x64 and PowerShell 5.1+.
+- .NET 10 SDK.
+- Python 3.11 x64 via the `py` launcher (for the build only).
+- Internet access to restore NuGet/Python packages during the build.
+- The x64 WebView2 Fixed Version runtime CAB downloaded from Microsoft's official WebView2 page.
+- 64-bit Microsoft Excel only if the resulting app will use Excel mode.
 
-## First-time setup and roles
+On the Windows build computer:
 
-**Legacy macro warning:** the supplied VBA export contains a `CreateDefaultUsers` routine with example accounts/passwords (`admin/admin123`, `manager/manager123`, `staff/staff123`) and an emergency admin-reset routine. The modern app does not run these macros. Do not run those legacy routines on a live workbook; remove/reset any such accounts before using a workbook that already contains them. The inspected workbook supplied with this package had no user records.
+1. Extract the source ZIP to a normal local folder.
+2. Optionally copy your private starter workbook to `Original\IMS.xlsm`. It is not included in the public source ZIP.
+3. Download the x64 WebView2 Fixed Version CAB, then prepare the local runtime:
 
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   .\scripts\Prepare-WebView2Runtime.ps1 -CabPath "C:\Downloads\Microsoft.WebView2.FixedVersionRuntime.x64.cab"
+   ```
 
-The first successful setup creates one `ADMIN` account in the selected data source. The initial password must be at least 10 characters and satisfy the password policy. There is no built-in default username/password.
+4. Run the full build:
 
-- **ADMIN**: full access, user administration, audit, settings, backup management and destructive actions.
-- **MANAGER**: day-to-day business management, products, categories, suppliers, purchases, stock, reports, customers, expenses and sales; user administration, audit and settings are hidden.
-- **STAFF**: dashboard, product lookup (read-only), sales/POS and customer workflows; restricted from purchase costs, purchases, suppliers, expenses, stock control, reports and administration. Financial dashboard values and charts are reduced.
+   ```powershell
+   .\build.ps1
+   ```
 
-Authorization is enforced again in C#; hiding a menu item in JavaScript is not the security boundary.
+5. The portable output is created at `release\IMS-Unified-Portable-win-x64.zip`.
 
-## Data model mapped from your workbook
+End users extract that ZIP and double-click `Open IMS.vbs` or `Start IMS.cmd`. The complete compiled portable package is designed not to require separate .NET, Python, Node.js or WebView2 installation on the end-user PC. Keep the entire extracted folder together. **Do not open `Frontend\index.html` directly.** AI still requires Ollama and a model installed separately. Excel mode still requires 64-bit Excel.
 
-The connector validates the existing workbook ListObjects and column order for these tables:
+The `-IncludePrivateUserDatabase` switch exists only for a private test/deployment bundle. It copies `UserData\IMS-Local.db` into the portable output. Never use that switch for a public GitHub release or a ZIP shared with other people.
 
-| Workbook table | Worksheet | Purpose |
-|---|---|---|
-| `tblUsers` | Users | Sign-in accounts and roles |
-| `tblProducts` | Products | Catalogue, prices, barcode and on-hand stock |
-| `tblCategories` | Categories | Product categories |
-| `tblSuppliers` | Suppliers | Supplier directory and totals |
-| `tblCustomers` | Customers | Customer directory and totals |
-| `tblSales` | Sales | Invoice header |
-| `tblSaleDetails` | SaleDetails | Invoice lines |
-| `tblPurchases` | Purchases | Purchase header |
-| `tblPurchaseDetails` | PurchaseDetails | Purchase lines |
-| `tblStockMovements` | Inventory | Stock movement ledger |
-| `tblExpenses` | Expenses | Operating expenses |
-| `tblSettings` | Settings | Shop and numbering settings |
-| `tblAuditLog` | AuditLog | Activity history |
+## VBA patches for the original Excel forms
 
-## Important operating rules
+`PatchedVBA\` contains updated `frmSales`, `frmPurchase`, `frmAuditLog`, `modCustomers` and `modAudit` source plus the matching `.frx` form resource files. They address the blank supplier placeholder selection, ensure a Walk-in Customer exists for sales, and make Audit Log reads tolerate blank/error cells. See [`docs/VBA-PATCH-INSTALL.md`](docs/VBA-PATCH-INSTALL.md).
 
-- Make a separate copy of the workbook/database before first use and before every upgrade.
-- In Excel mode, one application owns the workbook at a time. Close Excel windows that have this workbook open before connecting.
-- Do not force-close IMS Modern while a save is in progress.
-- The Excel connector makes a temporary pre-operation checkpoint before each write batch and attempts a rollback on a failed batch. If rollback cannot be verified, it stops that connection and preserves a recovery copy in the Windows temp folder. Check the error message and restore from a known-good backup before continuing.
-- Daily automatic backup runs at sign-in for ADMIN/MANAGER when enabled. Manual backup and backup file listing/deletion are available in Settings for ADMIN.
-- Backups are stored under `Documents\IMS Backups`. They contain business data and must be protected like the live database.
-- The SQLite schema is separate from the Excel workbook. Keep a backup before switching or changing data sources.
+These patches are separate from the C# desktop app. Apply them only to a backup copy of your `.xlsm`, then run Debug → Compile VBAProject and test it before using the workbook for real transactions.
 
-## Security notes
+## Checks and limitations
 
-See [`SECURITY.md`](SECURITY.md). In brief: password hashes use PBKDF2-SHA256 with a per-account random salt; the application uses a session timeout, an in-process failed-login throttle, origin checks and a small action bridge; the local database and backups are not encrypted at rest. This is a local desktop app, not an internet-facing service.
+Latest checks recorded in [`docs/QA_REPORT.md`](docs/QA_REPORT.md):
 
-## Open source and legacy materials
+- Unified static regression suite: 11 tests passed.
+- DataBridge Python suite: 46 tests discovered, 42 passed; four AI safety tests were skipped because `duckdb` and `sqlglot` are not installed in this offline preparation environment.
+- The attempt to install those missing packages could not reach the package index from this environment. The Windows builder installs all dependencies from `DataBridge\requirements.txt`.
+- JavaScript syntax check, Python source compilation, project XML parsing, workbook schema comparison, SQLite integrity check and archive integrity checks were performed.
+- The Windows C# build, WebView2 runtime, Excel COM read/write/rollback, packaged sidecar startup, actual dashboard/transaction UI and full Windows acceptance matrix are **not verified here**.
 
-- New IMS Modern source files are licensed under MIT; see [`LICENSE`](LICENSE).
-- The original `IMS.xlsm` and `IMS_VBA_Export.zip` are supplied by the user and are included unchanged for their own compatibility/reference. They are **not** relicensed by this MIT file. Do not publish or redistribute a populated business workbook or its VBA export unless you have checked its rights and removed private records.
-- `.gitignore` excludes the supplied `Original/` workbook and `OriginalVBA/` export from Git commits by default. Follow [`docs/PUBLISH-TO-GITHUB.md`](docs/PUBLISH-TO-GITHUB.md) to publish the new source without accidentally adding the legacy files or local business data.
+Other limitations: no automatic Excel/SQLite synchronization, no remote multi-user server, no SQLite encryption at rest, no code signing, no auto-updater, no in-app backup restore wizard, and no independent penetration test. Do not treat this source candidate as error-free or certified production software until the missing acceptance tests are completed.
 
-## Project layout
+## Repository contents
 
 ```text
-IMS_Modern_Source/
-  src/IMS.Modern/        C# host, data stores, security, business rules and web UI
-  docs/                  Feature map, architecture, GitHub guide and manual test plan
-  Original/              Original supplied workbook (ignored by Git)
-  OriginalVBA/           Original VBA export and extracted components (ignored by Git)
-  build.ps1              self-contained portable x64 publish script
-  Build Portable Release.cmd  one-click build helper for the maintainer
-  Start IMS.cmd          click-to-launch script for the built app
-  Open IMS.vbs           quiet click-to-launch script for the built app
-  PORTABLE-README.txt    end-user run instructions
-  scripts/               Fixed Version runtime preparation helper
-  SECURITY.md            Security model and limitations
-  LICENSE                MIT license for new project files only
-  README.md
+src/IMS.Modern/     C# desktop host, data providers, security, service layer and frontend
+DataBridge/         Integrated DataBridge 1.2 source, tests and schema profile
+PatchedVBA/         Separate fixes for the legacy Excel UserForms/modules
+docs/               Architecture, data model, acceptance plan, QA and release guides
+Original/           Optional private workbook input (excluded from public source ZIP)
+OriginalVBA/        Optional private legacy export (excluded from public source ZIP)
+UserData/            Private SQLite input (excluded from source ZIP and Git)
+build.ps1            Unified Windows portable build
 ```
+
+## License
+
+New IMS Unified/IMS Modern/IMS DataBridge integration source is covered by the included MIT license, subject to the original DataBridge license/third-party notices. User-supplied workbook/VBA files are excluded from the public source release and are not relicensed by this project.

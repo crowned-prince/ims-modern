@@ -7,7 +7,8 @@ This document describes the protections present in this source release. It is no
 - First-run admin creation; no hard-coded/default user password.
 - New passwords are checked against length, repetition and common-password rules.
 - Current password format: PBKDF2-HMAC-SHA256, 600,000 iterations, 16-byte random salt and 32-byte derived key; verification uses constant-time comparison.
-- Existing 16-hex-character legacy hashes from the supplied VBA project can be verified and upgraded when a user signs in.
+- Existing 16-hex-character legacy hashes from the supplied VBA project can be verified and upgraded when a user signs in. The PBKDF2-SHA256 encoded format matches the supplied `modPasswordHash` VBA implementation.
+- One primary Admin username/hash is kept in a local identity database under the current Windows user's `%LOCALAPPDATA%` profile and synchronized to the connected workbook/SQLite `Users` table. Only the PBKDF2 verifier is mirrored; plaintext passwords are not copied. This identity does not synchronize across separate Windows profiles or PCs. Other accounts are still source-specific.
 - Failed sign-in throttle: five failed attempts per username triggers a five-minute lock. This throttle is in memory and resets when the application process exits; it is not a persistent distributed rate limiter.
 - Idle session expires after 25 minutes.
 - Role permissions are checked in the C# service layer before database actions. User password fields are never returned to the interface.
@@ -16,6 +17,8 @@ This document describes the protections present in this source release. It is no
 - WebView2 developer tools, browser context menus, password autosave and general autofill are disabled.
 - The browser-to-host message bridge has a 1 MiB input cap and the backend accepts only explicit action names.
 - Excel automation opens the workbook with `AutomationSecurity=ForceDisable`; the old workbook VBA project is not executed by the connector.
+- DataBridge is started as a loopback-only sidecar and receives a one-session ticket plus a filtered JSON snapshot. It receives only allowlisted business tables/columns; it does not receive Users/passwords, Settings, AuditLog or customer/supplier contact fields, and it has no live connection handle to the active store.
+- DataBridge AI restricts model-generated SQL to one read-only `SELECT`, checks table names and blocks known external/file/network functions; DuckDB external access is disabled for query execution. AI text explanations can still be wrong and must be reviewed.
 - Excel workbook table/column schema is validated before enabling app actions. Each write batch creates a recoverable workbook checkpoint and attempts rollback if a write/save fails.
 - SQLite writes are grouped in transactions; WAL, `synchronous=FULL`, foreign-key enforcement setting and busy timeout are configured.
 - Product/user delete and transaction validation rules are enforced in the C# layer.

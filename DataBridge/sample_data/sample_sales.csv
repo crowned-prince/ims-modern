@@ -1,0 +1,9 @@
+order_date,product,category,units_sold,unit_price,current_stock,supplier,lead_time_days
+2026-10-01,USB-C Cable,Accessories,18,8.50,42,TechSupply,5
+2026-10-02,Wireless Mouse,Accessories,9,18.00,15,TechSupply,5
+2026-10-03,Keyboard,Accessories,6,32.00,9,OfficeSource,8
+2026-10-04,Monitor 24 inch,Displays,3,145.00,5,ScreenHub,12
+2026-10-05,USB-C Cable,Accessories,22,8.50,20,TechSupply,5
+2026-10-06,Wireless Mouse,Accessories,11,18.00,8,TechSupply,5
+2026-10-07,Keyboard,Accessories,7,32.00,6,OfficeSource,8
+2026-10-08,Monitor 24 inch,Displays,4,145.00,3,ScreenHub,12

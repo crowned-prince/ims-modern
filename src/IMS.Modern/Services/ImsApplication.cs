@@ -12,12 +12,15 @@ public sealed class ImsApplication : IDisposable
     private SessionUser? _session;
     private DateTime _lastActivity;
     private readonly object _gate = new();
+    private readonly AdminIdentityStore _adminIdentity = new();
     private readonly Dictionary<string, (int Failures, DateTime LockedUntil)> _loginAttempts = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(25);
     private const int MaxFailedLogins = 5;
     private static readonly TimeSpan LoginLockout = TimeSpan.FromMinutes(5);
 
     private sealed record SessionUser(string UserID, string Username, string FullName, string Role);
+
+    public ImsApplication() => _adminIdentity.Initialize();
 
     public bool IsConnected => _store is not null;
 
@@ -34,6 +37,7 @@ public sealed class ImsApplication : IDisposable
                 store.Initialize();
                 _store = store;
                 EnsureSeedData();
+                SyncPrimaryAdminToConnectedStore();
             }
             catch
             {
@@ -51,9 +55,11 @@ public sealed class ImsApplication : IDisposable
             if (_store is null) return new { connected = false, setupRequired = false };
             var users = Read("Users");
             bool setupCompleted = Setting("SetupCompleted", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
-            bool usableAdmin = users.Any(u => S(u, "Role") == "ADMIN" && S(u, "Status") == "Active");
-            bool setupRequired = users.Count == 0 && !setupCompleted;
-            bool inconsistent = (users.Count > 0 && !usableAdmin) || (users.Count == 0 && setupCompleted);
+            AdminIdentity? sharedAdmin = _adminIdentity.Get();
+            bool usableAdmin = users.Any(u => S(u, "Role") == "ADMIN" && S(u, "Status") == "Active") &&
+                               (sharedAdmin is null || users.Any(u => S(u, "Username").Equals(sharedAdmin.Username, StringComparison.OrdinalIgnoreCase) && S(u, "Status") == "Active"));
+            bool setupRequired = sharedAdmin is null && users.Count == 0 && !setupCompleted;
+            bool inconsistent = sharedAdmin is null && ((users.Count > 0 && !usableAdmin) || (users.Count == 0 && setupCompleted));
             return new
             {
                 connected = true,
@@ -139,12 +145,78 @@ public sealed class ImsApplication : IDisposable
         if (changes.Count > 0) _store.Apply(changes);
     }
 
+    private void SyncPrimaryAdminToConnectedStore()
+    {
+        if (_store is null) return;
+
+        var users = Read("Users");
+        AdminIdentity? shared = _adminIdentity.Get();
+
+        // On the first modern-app connection, adopt the active administrator
+        // from an existing IMS workbook/database. Never invent a default password.
+        if (shared is null)
+        {
+            var legacyAdmin = users.FirstOrDefault(x =>
+                S(x, "Role").Equals("ADMIN", StringComparison.OrdinalIgnoreCase) &&
+                S(x, "Status").Equals("Active", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(S(x, "Password")));
+            if (legacyAdmin is not null)
+            {
+                _adminIdentity.TryCreate(new AdminIdentity(
+                    S(legacyAdmin, "Username"), S(legacyAdmin, "Password"),
+                    S(legacyAdmin, "FullName"), "Active"));
+                shared = _adminIdentity.Get();
+            }
+        }
+
+        if (shared is null) return;
+        if (!shared.Status.Equals("Active", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The shared primary administrator is disabled. Restore an active administrator before connecting another data source.");
+
+        var local = users.FirstOrDefault(x => S(x, "Username").Equals(shared.Username, StringComparison.OrdinalIgnoreCase));
+        var changes = new List<StoreMutation>();
+        if (local is null)
+        {
+            string localUserId = NextId("USR", "LastUserNo", changes);
+            changes.Add(Insert("Users", D("UserID", localUserId, "Username", shared.Username,
+                "Password", shared.PasswordHash, "FullName", shared.FullName, "Role", "ADMIN",
+                "Status", "Active", "CreatedDate", DateTime.Today)));
+            changes.Add(Audit("SHARED_ADMIN_SYNCED", localUserId,
+                "Shared primary administrator provisioned in this data source", shared.Username));
+        }
+        else
+        {
+            if (!S(local, "Role").Equals("ADMIN", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The shared administrator username is already used by a non-administrator account in this data source. Resolve the duplicate username before connecting.");
+
+            string id = S(local, "UserID");
+            bool needsUpdate = !S(local, "Password").Equals(shared.PasswordHash, StringComparison.Ordinal) ||
+                               !S(local, "FullName").Equals(shared.FullName, StringComparison.Ordinal) ||
+                               !S(local, "Status").Equals("Active", StringComparison.OrdinalIgnoreCase);
+            if (needsUpdate)
+            {
+                changes.Add(Update("Users", id, D("Password", shared.PasswordHash,
+                    "FullName", shared.FullName, "Role", "ADMIN", "Status", "Active")));
+                changes.Add(Audit("SHARED_ADMIN_SYNCED", id,
+                    "Shared primary administrator credential/profile synchronized", shared.Username));
+            }
+        }
+
+        if (!Setting("SetupCompleted", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase))
+        {
+            UpsertSetting(changes, "SetupCompleted", "Yes");
+            UpsertSetting(changes, "SetupCompletedOn", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+        }
+
+        if (changes.Count > 0) _store.Apply(changes);
+    }
+
     private object Setup(Dictionary<string, object?> p)
     {
         if (_store is null) throw new InvalidOperationException("Choose a data source first.");
         var users = Read("Users");
         bool marker = Setting("SetupCompleted", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
-        if (users.Count > 0 || marker)
+        if (_adminIdentity.Get() is not null || users.Count > 0 || marker)
             throw new InvalidOperationException("Administrator setup is already completed or this data source is inconsistent. Sign in or restore a trusted backup; do not create a second first-run administrator.");
 
         string username = V(p, "username").Trim();
@@ -157,12 +229,24 @@ public sealed class ImsApplication : IDisposable
 
         var mutations = new List<StoreMutation>();
         string userId = NextId("USR", "LastUserNo", mutations);
-        mutations.Add(Insert("Users", D("UserID", userId, "Username", username, "Password", PasswordHasher.Hash(password),
+        string passwordHash = PasswordHasher.Hash(password);
+        mutations.Add(Insert("Users", D("UserID", userId, "Username", username, "Password", passwordHash,
             "FullName", fullName, "Role", "ADMIN", "Status", "Active", "CreatedDate", DateTime.Today)));
         mutations.Add(Insert("Settings", D("SettingKey", "SetupCompleted", "SettingValue", "Yes")));
         mutations.Add(Insert("Settings", D("SettingKey", "SetupCompletedOn", "SettingValue", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))));
-        mutations.Add(Audit("SETUP", userId, "Initial administrator account created", username));
-        _store.Apply(mutations);
+        mutations.Add(Audit("SETUP", userId, "Initial shared administrator account created", username));
+        var identity = new AdminIdentity(username, passwordHash, fullName, "Active");
+        if (!_adminIdentity.TryCreate(identity))
+            throw new InvalidOperationException("A shared administrator already exists for this Windows profile. Sign in with that account instead.");
+        try
+        {
+            _store.Apply(mutations);
+        }
+        catch
+        {
+            _adminIdentity.DeleteIfUsernameMatches(username);
+            throw;
+        }
         _session = new SessionUser(userId, username, fullName, "ADMIN");
         _lastActivity = DateTime.Now;
         return new { created = true, user = new { username, fullName, role = "ADMIN" } };
@@ -174,16 +258,51 @@ public sealed class ImsApplication : IDisposable
         string username = V(p, "username").Trim();
         string password = V(p, "password");
         if (username.Length == 0 || password.Length == 0 || username.Length > 30)
-            throw new InvalidOperationException("The username or password is incorrect, or the account is disabled.");
+            throw new UnauthorizedAccessException("The username or password is incorrect, or the account is disabled.");
 
         string throttleKey = username.ToUpperInvariant();
         if (_loginAttempts.TryGetValue(throttleKey, out var attempt) && attempt.LockedUntil > DateTime.UtcNow)
             throw new UnauthorizedAccessException("Too many failed sign-in attempts. Try again in five minutes.");
 
-        var user = Read("Users").FirstOrDefault(x => S(x, "Username").Equals(username, StringComparison.OrdinalIgnoreCase));
-        if (user is null || S(user, "Status") != "Active" || !PasswordHasher.Verify(password, S(user, "Password")))
+        var shared = _adminIdentity.Get();
+        Dictionary<string, object?>? user = null;
+        bool authenticated = false;
+        bool isSharedAdmin = shared is not null && shared.Username.Equals(username, StringComparison.OrdinalIgnoreCase);
+
+        if (isSharedAdmin)
         {
-            int failures = attempt.Failures + 1;
+            authenticated = shared!.Status.Equals("Active", StringComparison.OrdinalIgnoreCase) &&
+                           PasswordHasher.Verify(password, shared.PasswordHash);
+            if (authenticated)
+            {
+                user = Read("Users").FirstOrDefault(x => S(x, "Username").Equals(shared.Username, StringComparison.OrdinalIgnoreCase));
+                if (user is null || !S(user, "Role").Equals("ADMIN", StringComparison.OrdinalIgnoreCase) ||
+                    !S(user, "Status").Equals("Active", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The shared administrator has not been synchronized into this data source. Disconnect and reconnect, then try again.");
+                if (PasswordHasher.NeedsUpgrade(shared.PasswordHash))
+                {
+                    string upgradedHash = PasswordHasher.Hash(password);
+                    _adminIdentity.Update(shared with { PasswordHash = upgradedHash });
+                    try { _store.Apply([Update("Users", S(user, "UserID"), D("Password", upgradedHash))]); }
+                    catch { _adminIdentity.Update(shared); throw; }
+                }
+            }
+        }
+        else
+        {
+            user = Read("Users").FirstOrDefault(x => S(x, "Username").Equals(username, StringComparison.OrdinalIgnoreCase));
+            authenticated = user is not null && S(user, "Status").Equals("Active", StringComparison.OrdinalIgnoreCase) &&
+                            PasswordHasher.Verify(password, S(user, "Password"));
+            if (authenticated && user is not null && PasswordHasher.NeedsUpgrade(S(user, "Password")))
+            {
+                string upgradedHash = PasswordHasher.Hash(password);
+                _store.Apply([Update("Users", S(user, "UserID"), D("Password", upgradedHash))]);
+            }
+        }
+
+        if (!authenticated || user is null)
+        {
+            int failures = _loginAttempts.TryGetValue(throttleKey, out var previous) ? previous.Failures + 1 : 1;
             _loginAttempts[throttleKey] = (failures, failures >= MaxFailedLogins ? DateTime.UtcNow.Add(LoginLockout) : DateTime.MinValue);
             if (_loginAttempts.Count > 512)
             {
@@ -196,11 +315,6 @@ public sealed class ImsApplication : IDisposable
         }
 
         _loginAttempts.Remove(throttleKey);
-        if (PasswordHasher.NeedsUpgrade(S(user, "Password")))
-        {
-            string id = S(user, "UserID");
-            _store.Apply([Update("Users", id, D("Password", PasswordHasher.Hash(password)))]);
-        }
         _session = new SessionUser(S(user, "UserID"), S(user, "Username"), S(user, "FullName"), S(user, "Role").ToUpperInvariant());
         _lastActivity = DateTime.Now;
         _store.Apply([Audit("LOGIN", _session.UserID, "Successful sign-in", _session.Username)]);
@@ -212,7 +326,10 @@ public sealed class ImsApplication : IDisposable
     {
         bool isStaff = _session!.Role.Equals("STAFF", StringComparison.OrdinalIgnoreCase);
         var products = Read("Products");
-        var sales = Read("Sales");
+        var allSales = Read("Sales");
+        var sales = isStaff
+            ? allSales.Where(sale => S(sale, "UserID").Equals(_session!.UserID, StringComparison.OrdinalIgnoreCase)).ToList()
+            : allSales;
         var saleLines = Read("SaleDetails");
         var purchases = Read("Purchases");
         var expenses = Read("Expenses");
@@ -238,42 +355,53 @@ public sealed class ImsApplication : IDisposable
         var periodSales = sales.Where(s => InRange(DateOf(s, "SaleDate"), from, to)).ToList();
         var periodSaleIds = periodSales.Select(x => S(x, "SaleID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        double revenueToday = sales.Where(s => DateOf(s, "SaleDate").Date == today).Sum(s => N(s, "GrandTotal"));
-        double revenueMonth = sales.Where(s => DateOf(s, "SaleDate") >= monthStart).Sum(s => N(s, "GrandTotal"));
-        double purchasesMonth = purchases.Where(s => DateOf(s, "PurchaseDate") >= monthStart).Sum(s => N(s, "TotalCost"));
-        double expenseMonth = expenses.Where(s => DateOf(s, "ExpenseDate") >= monthStart).Sum(s => N(s, "Amount"));
-        double expensesToday = expenses.Where(e => DateOf(e, "ExpenseDate").Date == today).Sum(e => N(e, "Amount"));
+        double revenueToday = SafeAggregate(sales.Where(s => DateOf(s, "SaleDate").Date == today).Select(s => N(s, "GrandTotal")));
+        double revenueMonth = SafeAggregate(sales.Where(s => DateOf(s, "SaleDate") >= monthStart).Select(s => N(s, "GrandTotal")));
+        double purchasesMonth = SafeAggregate(purchases.Where(s => DateOf(s, "PurchaseDate") >= monthStart).Select(s => N(s, "TotalCost")));
+        double expenseMonth = SafeAggregate(expenses.Where(s => DateOf(s, "ExpenseDate") >= monthStart).Select(s => N(s, "Amount")));
+        double expensesToday = SafeAggregate(expenses.Where(e => DateOf(e, "ExpenseDate").Date == today).Select(e => N(e, "Amount")));
         int low = products.Count(pr => S(pr, "Status") == "Active" && N(pr, "Stock") > 0 && N(pr, "Stock") <= N(pr, "MinStock"));
         int outOfStock = products.Count(pr => S(pr, "Status") == "Active" && N(pr, "Stock") <= 0);
 
-        var byCategory = categories.Select(c => new
+        // Include categories referenced by products even if an older workbook
+        // contains an orphan category label not present in tblCategories.
+        var categoryNames = categories.Select(c => S(c, "CategoryName").Trim())
+            .Concat(products.Select(product => S(product, "Category").Trim()))
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var byCategory = categoryNames.Select(categoryName => new
         {
-            category = S(c, "CategoryName"),
-            stockUnits = products.Where(pr => S(pr, "Category").Equals(S(c, "CategoryName"), StringComparison.OrdinalIgnoreCase)).Sum(pr => N(pr, "Stock")),
-            stockValue = products.Where(pr => S(pr, "Category").Equals(S(c, "CategoryName"), StringComparison.OrdinalIgnoreCase)).Sum(pr => N(pr, "Stock") * N(pr, "PurchasePrice"))
+            category = categoryName,
+            stockUnits = SafeAggregate(products.Where(pr => S(pr, "Category").Equals(categoryName, StringComparison.OrdinalIgnoreCase)).Select(pr => N(pr, "Stock"))),
+            stockValue = SafeAggregate(products.Where(pr => S(pr, "Category").Equals(categoryName, StringComparison.OrdinalIgnoreCase)).Select(pr => SafeProduct(N(pr, "Stock"), N(pr, "PurchasePrice"))))
         }).OrderByDescending(c => c.stockValue).ToList();
 
-        var productCategory = products.ToDictionary(pr => S(pr, "ProductID"), pr => S(pr, "Category"), StringComparer.OrdinalIgnoreCase);
-        var categoryRevenue = categories.ToDictionary(c => S(c, "CategoryName"), _ => 0d, StringComparer.OrdinalIgnoreCase);
-        var salesById = periodSales.ToDictionary(s => S(s, "SaleID"), StringComparer.OrdinalIgnoreCase);
+        var productCategory = products.Where(pr => S(pr, "ProductID").Length > 0)
+            .GroupBy(pr => S(pr, "ProductID"), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => S(group.First(), "Category"), StringComparer.OrdinalIgnoreCase);
+        var categoryRevenue = categoryNames.ToDictionary(name => name, _ => 0d, StringComparer.OrdinalIgnoreCase);
+        var salesById = periodSales.Where(sale => S(sale, "SaleID").Length > 0)
+            .GroupBy(sale => S(sale, "SaleID"), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         foreach (var saleLineGroup in saleLines.Where(line => periodSaleIds.Contains(S(line, "SaleID")))
                      .GroupBy(line => S(line, "SaleID"), StringComparer.OrdinalIgnoreCase))
         {
-            double lineNetTotal = saleLineGroup.Sum(line => N(line, "Total"));
+            double lineNetTotal = SafeAggregate(saleLineGroup.Select(line => N(line, "Total")));
             double invoiceDiscount = salesById.TryGetValue(saleLineGroup.Key, out var saleHeader) ? N(saleHeader, "Discount") : 0d;
             foreach (var line in saleLineGroup)
             {
                 string category = productCategory.GetValueOrDefault(S(line, "ProductID"), "");
                 if (!categoryRevenue.ContainsKey(category)) continue;
                 double lineAmount = N(line, "Total");
-                double allocatedInvoiceDiscount = lineNetTotal > 0 ? invoiceDiscount * lineAmount / lineNetTotal : 0d;
-                categoryRevenue[category] += lineAmount - allocatedInvoiceDiscount;
+                double allocatedInvoiceDiscount = lineNetTotal > 0 ? SafeProduct(invoiceDiscount, lineAmount) / lineNetTotal : 0d;
+                categoryRevenue[category] = SafeAggregate([categoryRevenue[category], SafeDifference(lineAmount, allocatedInvoiceDiscount)]);
             }
         }
-        var categorySales = categories.Select(c => new
+        var categorySales = categoryNames.Select(categoryName => new
         {
-            category = S(c, "CategoryName"),
-            revenue = Math.Round(categoryRevenue.GetValueOrDefault(S(c, "CategoryName")), 2)
+            category = categoryName,
+            revenue = Math.Round(categoryRevenue.GetValueOrDefault(categoryName), 2)
         }).OrderByDescending(c => c.revenue).ToList();
 
         var trend = new List<object>();
@@ -283,7 +411,7 @@ public sealed class ImsApplication : IDisposable
             {
                 int bucketHour = hour;
                 trend.Add(new { label = bucketHour.ToString("00", CultureInfo.InvariantCulture),
-                    value = periodSales.Where(x => DateOf(x, "SaleDate").Hour == bucketHour).Sum(x => N(x, "GrandTotal")) });
+                    value = SafeAggregate(periodSales.Where(x => DateOf(x, "SaleDate").Hour == bucketHour).Select(x => N(x, "GrandTotal"))) });
             }
         }
         else if (period is "7D" or "30D" or "90D")
@@ -292,7 +420,7 @@ public sealed class ImsApplication : IDisposable
             {
                 var bucketDate = day;
                 trend.Add(new { label = bucketDate.ToString("dd MMM", CultureInfo.InvariantCulture),
-                    value = periodSales.Where(x => DateOf(x, "SaleDate").Date == bucketDate.Date).Sum(x => N(x, "GrandTotal")) });
+                    value = SafeAggregate(periodSales.Where(x => DateOf(x, "SaleDate").Date == bucketDate.Date).Select(x => N(x, "GrandTotal"))) });
             }
         }
         else
@@ -304,7 +432,7 @@ public sealed class ImsApplication : IDisposable
             {
                 var bucketMonth = month;
                 trend.Add(new { label = bucketMonth.ToString("MMM yy", CultureInfo.InvariantCulture),
-                    value = periodSales.Where(x => DateOf(x, "SaleDate").Year == bucketMonth.Year && DateOf(x, "SaleDate").Month == bucketMonth.Month).Sum(x => N(x, "GrandTotal")) });
+                    value = SafeAggregate(periodSales.Where(x => DateOf(x, "SaleDate").Year == bucketMonth.Year && DateOf(x, "SaleDate").Month == bucketMonth.Month).Select(x => N(x, "GrandTotal"))) });
                 if (trend.Count >= 120) break;
             }
         }
@@ -313,17 +441,19 @@ public sealed class ImsApplication : IDisposable
         {
             var customer = customers.FirstOrDefault(c => S(c, "CustomerID") == S(s, "CustomerID"));
             return new { saleId = S(s, "SaleID"), invoice = S(s, "InvoiceNo"), customer = customer is null ? "Walk-in" : S(customer, "CustomerName"),
-                date = DateOf(s, "SaleDate").ToString("yyyy-MM-dd HH:mm"), total = N(s, "GrandTotal") };
+                date = DateOf(s, "SaleDate").ToString("yyyy-MM-dd HH:mm"), total = isStaff ? 0d : N(s, "GrandTotal") };
         }).ToList();
 
         var lowRows = products.Where(pr => S(pr, "Status") == "Active" && N(pr, "Stock") <= N(pr, "MinStock"))
             .OrderBy(pr => N(pr, "Stock")).Take(8).Select(pr => new { product = S(pr, "ProductName"), category = S(pr, "Category"), stock = N(pr, "Stock"), min = N(pr, "MinStock"), status = N(pr, "Stock") <= 0 ? "OUT OF STOCK" : "LOW STOCK" }).ToList();
-        double inventoryCost = products.Sum(pr => N(pr, "Stock") * N(pr, "PurchasePrice"));
-        double inventoryRetail = products.Sum(pr => N(pr, "Stock") * N(pr, "SellingPrice"));
+        double inventoryCost = SafeAggregate(products.Select(pr => SafeProduct(N(pr, "Stock"), N(pr, "PurchasePrice"))));
+        double inventoryRetail = SafeAggregate(products.Select(pr => SafeProduct(N(pr, "Stock"), N(pr, "SellingPrice"))));
         var salesToday = sales.Where(sale => DateOf(sale, "SaleDate").Date == today).ToList();
         var todaySaleIds = salesToday.Select(sale => S(sale, "SaleID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        double grossProfitToday = saleLines.Where(line => todaySaleIds.Contains(S(line, "SaleID")))
-            .Sum(line => N(line, "Total") - N(line, "Quantity") * N(line, "CostPrice")) - salesToday.Sum(sale => N(sale, "Discount"));
+        double grossProfitToday = SafeDifference(
+            SafeAggregate(saleLines.Where(line => todaySaleIds.Contains(S(line, "SaleID")))
+                .Select(line => SafeDifference(N(line, "Total"), SafeProduct(N(line, "Quantity"), N(line, "CostPrice"))))),
+            SafeAggregate(salesToday.Select(sale => N(sale, "Discount"))));
 
         return new
         {
@@ -331,18 +461,18 @@ public sealed class ImsApplication : IDisposable
             periodLabel = period switch { "TODAY" => "Today", "7D" => "Last 7 days", "30D" => "Last 30 days", "90D" => "Last 90 days", "MTD" => "Month to date", "LASTM" => "Last month", "YTD" => "Year to date", "ALL" => "All time", _ => "Last 12 months" },
             stats = new
             {
-                products = products.Count(pr => S(pr, "Status") == "Active"), stockUnits = products.Sum(pr => N(pr, "Stock")),
-                lowStock = low, outOfStock, revenueToday,
+                products = products.Count(pr => S(pr, "Status") == "Active"), stockUnits = SafeAggregate(products.Select(pr => N(pr, "Stock"))),
+                lowStock = low, outOfStock, revenueToday = isStaff ? 0d : revenueToday,
                 revenueMonth = isStaff ? 0d : revenueMonth,
                 purchasesMonth = isStaff ? 0d : purchasesMonth,
                 expenseMonth = isStaff ? 0d : expenseMonth,
-                profitToday = isStaff ? 0d : grossProfitToday - expensesToday,
+                profitToday = isStaff ? 0d : SafeDifference(grossProfitToday, expensesToday),
                 inventoryCost = isStaff ? 0d : inventoryCost,
                 inventoryRetail = isStaff ? 0d : inventoryRetail
             },
-            trend = isStaff ? [] : trend,
+            trend = isStaff ? Array.Empty<object>() : trend.ToArray(),
             byCategory = byCategory.Select(c => new { c.category, c.stockUnits, stockValue = isStaff ? 0d : c.stockValue }).ToList(),
-            categorySales = isStaff ? [] : categorySales,
+            categorySales = isStaff ? Array.Empty<object>() : categorySales.Cast<object>().ToArray(),
             recentSales, lowRows,
             user = new { username = _session!.Username, role = _session.Role },
             settings = PublicSettings()
@@ -355,6 +485,12 @@ public sealed class ImsApplication : IDisposable
         if (!ImsSchema.Tables.ContainsKey(table)) throw new InvalidOperationException("That table is not available.");
         AuthorizeTableRead(table);
         var rows = Read(table);
+        if (table.Equals("Sales", StringComparison.OrdinalIgnoreCase) && _session!.Role.Equals("STAFF", StringComparison.OrdinalIgnoreCase))
+            rows = rows.Where(row => S(row, "UserID").Equals(_session.UserID, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (table.Equals("AuditLog", StringComparison.OrdinalIgnoreCase))
+            rows = rows.OrderByDescending(row => DateOf(row, "LogDate"))
+                .ThenByDescending(row => TimeSpan.TryParse(S(row, "LogTime"), CultureInfo.InvariantCulture, out var time) ? time : TimeSpan.Zero)
+                .ToList();
         if (table == "Users") rows = rows.Select(row => row.Where(kv => !kv.Key.Equals("Password", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         if (table == "Products" && _session!.Role == "STAFF") rows = rows.Select(row => row.Where(kv => !kv.Key.Equals("PurchasePrice", StringComparison.OrdinalIgnoreCase))
@@ -547,9 +683,29 @@ public sealed class ImsApplication : IDisposable
             }
             changes.Add(Update("Users", id, update));
             changes.Add(Audit("USER_UPDATED", id, $"Updated account {username}", _session.Username));
+
+            var sharedAdmin = _adminIdentity.Get();
+            if (sharedAdmin is not null && sharedAdmin.Username.Equals(S(old, "Username"), StringComparison.OrdinalIgnoreCase))
+            {
+                if (!username.Equals(sharedAdmin.Username, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The shared primary administrator username cannot be renamed from this screen. Keep it stable so the same credential works across connected databases.");
+                if (role != "ADMIN" || status != "Active")
+                    throw new InvalidOperationException("The shared primary administrator cannot be demoted or disabled. Create another administrator first, then contact your system owner to rotate the primary account.");
+
+                var updatedIdentity = sharedAdmin with
+                {
+                    FullName = fullName,
+                    PasswordHash = password.Length > 0 ? S(update, "Password") : sharedAdmin.PasswordHash
+                };
+                _adminIdentity.Update(updatedIdentity);
+                try { _store!.Apply(changes); }
+                catch { _adminIdentity.Update(sharedAdmin); throw; }
+                _session = _session with { FullName = fullName };
+                return new { saved = true, id, sharedAdmin = true };
+            }
         }
         _store!.Apply(changes);
-        return new { saved = true, id };
+        return new { saved = true, id, sharedAdmin = false };
     }
 
     private object CompleteSale(Dictionary<string, object?> p)
@@ -558,7 +714,7 @@ public sealed class ImsApplication : IDisposable
         var customer = Find("Customers", customerId) ?? throw new InvalidOperationException("Choose a valid customer.");
         var lines = ObjArray(p.GetValueOrDefault("lines"));
         if (lines.Count == 0) throw new InvalidOperationException("Add at least one product to the sale.");
-        double invoiceDiscount = Dbl(p.GetValueOrDefault("invoiceDiscount"));
+        double invoiceDiscount = InputNumber(p.GetValueOrDefault("invoiceDiscount"), "Invoice discount", allowMissing: true);
         var products = Read("Products");
         var changes = new List<StoreMutation>();
         var prepared = new List<(Dictionary<string, object?> Product, double Qty, double Price, double Discount, double Total)>();
@@ -570,16 +726,20 @@ public sealed class ImsApplication : IDisposable
             string productId = V(line, "productId");
             var product = products.FirstOrDefault(x => S(x, "ProductID") == productId) ?? throw new InvalidOperationException($"Product {productId} no longer exists.");
             if (S(product, "Status") != "Active") throw new InvalidOperationException($"{S(product, "ProductName")} is inactive and cannot be sold.");
-            double qty = Dbl(line.GetValueOrDefault("quantity"));
-            double price = Dbl(line.GetValueOrDefault("price"));
-            double discount = Dbl(line.GetValueOrDefault("discount"));
+            double qty = InputNumber(line.GetValueOrDefault("quantity"), "Sale quantity");
+            double price = InputNumber(line.GetValueOrDefault("price"), "Sale price");
+            double discount = InputNumber(line.GetValueOrDefault("discount"), "Line discount", allowMissing: true);
             if (qty <= 0) throw new InvalidOperationException("Every sale quantity must be greater than zero.");
             if (price < 0) throw new InvalidOperationException("Sale price cannot be negative.");
-            double lineGross = Math.Round(qty * price, 2);
+            double lineGross = qty * price;
+            if (!double.IsFinite(lineGross)) throw new InvalidOperationException("The sale line total is too large to calculate safely.");
+            lineGross = Math.Round(lineGross, 2);
             if (discount < 0 || discount > lineGross) throw new InvalidOperationException($"The discount for {S(product, "ProductName")} is not valid.");
             double total = Math.Round(lineGross - discount, 2);
             subtotal += total;
+            if (!double.IsFinite(subtotal)) throw new InvalidOperationException("The sale subtotal is too large to calculate safely.");
             required[productId] = required.GetValueOrDefault(productId) + qty;
+            if (!double.IsFinite(required[productId])) throw new InvalidOperationException("The total quantity for a product is too large.");
             prepared.Add((product, qty, price, discount, total));
         }
         foreach (var pair in required)
@@ -588,9 +748,11 @@ public sealed class ImsApplication : IDisposable
             if (pair.Value > N(product, "Stock")) throw new InvalidOperationException($"Insufficient stock for {S(product, "ProductName")}. Available: {N(product, "Stock"):0.####}.");
         }
         if (invoiceDiscount < 0 || invoiceDiscount > subtotal) throw new InvalidOperationException("Invoice discount cannot exceed the subtotal.");
+        double taxRate = Math.Clamp(ParseDouble(Setting("TaxRate", "0")), 0, 100);
         double tax = Setting("TaxEnabled", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase)
-            ? Math.Round((subtotal - invoiceDiscount) * Math.Max(0, ParseDouble(Setting("TaxRate", "0"))) / 100d, 2) : 0;
+            ? Math.Round((subtotal - invoiceDiscount) * taxRate / 100d, 2) : 0;
         double grandTotal = Math.Round(subtotal - invoiceDiscount + tax, 2);
+        if (!double.IsFinite(grandTotal) || grandTotal < 0) throw new InvalidOperationException("The sale total could not be calculated safely. Check the prices and discounts.");
 
         string saleId = NextId("SAL", "LastSaleNo", changes);
         string invoiceNo = NextId("INV", "LastInvoiceNo", changes);
@@ -630,9 +792,14 @@ public sealed class ImsApplication : IDisposable
             (saleId.Length > 0 && S(x, "SaleID").Equals(saleId, StringComparison.OrdinalIgnoreCase)) ||
             (invoiceNo.Length > 0 && S(x, "InvoiceNo").Equals(invoiceNo, StringComparison.OrdinalIgnoreCase)))
             ?? throw new KeyNotFoundException("The requested invoice was not found.");
+        if (_session!.Role.Equals("STAFF", StringComparison.OrdinalIgnoreCase) &&
+            !S(sale, "UserID").Equals(_session.UserID, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Staff can view only invoices they created.");
         var customer = Read("Customers").FirstOrDefault(x => S(x, "CustomerID") == S(sale, "CustomerID"));
         var cashier = Read("Users").FirstOrDefault(x => S(x, "UserID") == S(sale, "UserID"));
-        var products = Read("Products").ToDictionary(x => S(x, "ProductID"), StringComparer.OrdinalIgnoreCase);
+        var products = Read("Products").Where(x => S(x, "ProductID").Length > 0)
+            .GroupBy(x => S(x, "ProductID"), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var lines = Read("SaleDetails").Where(x => S(x, "SaleID") == S(sale, "SaleID")).Select(line =>
         {
             string productId = S(line, "ProductID");
@@ -656,7 +823,7 @@ public sealed class ImsApplication : IDisposable
         var supplier = Find("Suppliers", supplierId) ?? throw new InvalidOperationException("Choose a valid supplier.");
         var lines = ObjArray(p.GetValueOrDefault("lines"));
         if (lines.Count == 0) throw new InvalidOperationException("Add at least one product to the purchase.");
-        DateTime purchaseDate = ReadDate(p.GetValueOrDefault("purchaseDate"), DateTime.Today);
+        DateTime purchaseDate = RequiredInputDate(p.GetValueOrDefault("purchaseDate"), "Purchase date");
         if (purchaseDate.Date > DateTime.Today) throw new InvalidOperationException("The purchase date cannot be in the future.");
         var products = Read("Products");
         var changes = new List<StoreMutation>();
@@ -667,10 +834,14 @@ public sealed class ImsApplication : IDisposable
             string productId = V(line, "productId");
             var product = products.FirstOrDefault(x => S(x, "ProductID") == productId) ?? throw new InvalidOperationException($"Product {productId} no longer exists.");
             if (S(product, "Status") != "Active") throw new InvalidOperationException($"{S(product, "ProductName")} is inactive and cannot receive a purchase.");
-            double qty = Dbl(line.GetValueOrDefault("quantity"));
-            double cost = Dbl(line.GetValueOrDefault("unitCost"));
+            double qty = InputNumber(line.GetValueOrDefault("quantity"), "Purchase quantity");
+            double cost = InputNumber(line.GetValueOrDefault("unitCost"), "Purchase unit cost");
             if (qty <= 0 || cost < 0) throw new InvalidOperationException("Purchase quantity must be greater than zero and cost cannot be negative.");
-            prepared.Add((product, qty, cost)); grandTotal += qty * cost;
+            double lineTotal = qty * cost;
+            if (!double.IsFinite(lineTotal)) throw new InvalidOperationException("A purchase line total is too large to calculate safely.");
+            prepared.Add((product, qty, cost));
+            grandTotal += lineTotal;
+            if (!double.IsFinite(grandTotal)) throw new InvalidOperationException("The purchase total is too large to calculate safely.");
         }
         string purchaseId = NextId("PUR", "LastPurchaseNo", changes);
         changes.Add(Insert("Purchases", D("PurchaseID", purchaseId, "SupplierID", supplierId,
@@ -699,7 +870,7 @@ public sealed class ImsApplication : IDisposable
         RequireRole("ADMIN", "MANAGER");
         string productId = V(p, "productId");
         var product = Find("Products", productId) ?? throw new InvalidOperationException("Product not found.");
-        double counted = Dbl(p.GetValueOrDefault("countedQuantity"));
+        double counted = InputNumber(p.GetValueOrDefault("countedQuantity"), "Counted stock");
         if (counted < 0) throw new InvalidOperationException("Counted stock cannot be negative.");
         double current = N(product, "Stock");
         double difference = Math.Round(counted - current, 4);
@@ -811,13 +982,31 @@ public sealed class ImsApplication : IDisposable
     {
         string current = V(p, "currentPassword"), next = V(p, "newPassword");
         var user = Find("Users", _session!.UserID) ?? throw new InvalidOperationException("Your account could not be found.");
-        if (!PasswordHasher.Verify(current, S(user, "Password"))) throw new InvalidOperationException("Your current password is not correct.");
+        var shared = _adminIdentity.Get();
+        bool isSharedAdmin = shared is not null && shared.Username.Equals(_session.Username, StringComparison.OrdinalIgnoreCase);
+        string currentHash = isSharedAdmin ? shared!.PasswordHash : S(user, "Password");
+        if (!PasswordHasher.Verify(current, currentHash)) throw new InvalidOperationException("Your current password is not correct.");
         string? problem = PasswordHasher.PasswordPolicyError(next, _session.Username);
         if (problem is not null) throw new InvalidOperationException(problem);
-        if (PasswordHasher.Verify(next, S(user, "Password"))) throw new InvalidOperationException("Choose a different password from your current one.");
-        _store!.Apply([Update("Users", _session.UserID, D("Password", PasswordHasher.Hash(next))),
-            Audit("PASSWORD_CHANGED", _session.UserID, "User changed own password", _session.Username)]);
-        return new { changed = true };
+        if (PasswordHasher.Verify(next, currentHash)) throw new InvalidOperationException("Choose a different password from your current one.");
+
+        string newHash = PasswordHasher.Hash(next);
+        var changes = new List<StoreMutation>
+        {
+            Update("Users", _session.UserID, D("Password", newHash)),
+            Audit("PASSWORD_CHANGED", _session.UserID, "User changed own password", _session.Username)
+        };
+        if (isSharedAdmin)
+        {
+            _adminIdentity.Update(shared! with { PasswordHash = newHash });
+            try { _store!.Apply(changes); }
+            catch { _adminIdentity.Update(shared!); throw; }
+        }
+        else
+        {
+            _store!.Apply(changes);
+        }
+        return new { changed = true, sharedAcrossDataSources = isSharedAdmin };
     }
 
     private object CreateBackup()
@@ -905,23 +1094,47 @@ public sealed class ImsApplication : IDisposable
             if (N(p, "PurchasePrice") < 0 || N(p, "SellingPrice") < 0) issues.Add($"Negative price: {S(p, "ProductName")}.");
         }
         var users = Read("Users");
-        if (!users.Any(u => S(u, "Role") == "ADMIN" && S(u, "Status") == "Active")) issues.Add("No active administrator account exists.");
+        if (!users.Any(u => S(u, "Role").Equals("ADMIN", StringComparison.OrdinalIgnoreCase) && S(u, "Status").Equals("Active", StringComparison.OrdinalIgnoreCase))) issues.Add("No active administrator account exists.");
         if (users.Where(u => S(u, "Username").Length > 0).GroupBy(u => S(u, "Username"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate usernames found.");
         if (products.Where(pr => S(pr, "Barcode").Length > 0).GroupBy(pr => S(pr, "Barcode"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate product barcodes found.");
+        var categories = Read("Categories");
+        if (categories.Where(c => S(c, "CategoryName").Length > 0).GroupBy(c => S(c, "CategoryName"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate category names found; category graphs will use one label per name until corrected.");
+        var customers = Read("Customers");
+        var suppliers = Read("Suppliers");
+        var sales = Read("Sales");
+        var purchases = Read("Purchases");
+        if (sales.Where(x => S(x, "SaleID").Length > 0).GroupBy(x => S(x, "SaleID"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate sale IDs found.");
+        if (sales.Where(x => S(x, "InvoiceNo").Length > 0).GroupBy(x => S(x, "InvoiceNo"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate invoice numbers found.");
+        if (purchases.Where(x => S(x, "PurchaseID").Length > 0).GroupBy(x => S(x, "PurchaseID"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate purchase IDs found.");
+        if (customers.Where(x => S(x, "CustomerID").Length > 0).GroupBy(x => S(x, "CustomerID"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate customer IDs found.");
+        if (suppliers.Where(x => S(x, "SupplierID").Length > 0).GroupBy(x => S(x, "SupplierID"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) issues.Add("Duplicate supplier IDs found.");
         var productIds = products.Select(pr => S(pr, "ProductID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var saleIds = Read("Sales").Select(s => S(s, "SaleID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var customerIds = customers.Select(x => S(x, "CustomerID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var supplierIds = suppliers.Select(x => S(x, "SupplierID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var userIds = users.Select(x => S(x, "UserID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var saleIds = sales.Select(s => S(s, "SaleID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var sale in sales)
+        {
+            if (!customerIds.Contains(S(sale, "CustomerID"))) issues.Add($"Sale {S(sale, "SaleID")} refers to a missing customer.");
+            if (!userIds.Contains(S(sale, "UserID"))) issues.Add($"Sale {S(sale, "SaleID")} refers to a missing user.");
+        }
         foreach (var line in Read("SaleDetails"))
         {
             if (!saleIds.Contains(S(line, "SaleID"))) issues.Add($"Sale detail {S(line, "SaleDetailID")} has no sale header.");
             if (!productIds.Contains(S(line, "ProductID"))) issues.Add($"Sale detail {S(line, "SaleDetailID")} refers to a missing product.");
         }
-        var purchaseIds = Read("Purchases").Select(s => S(s, "PurchaseID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var purchaseIds = purchases.Select(s => S(s, "PurchaseID")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var purchase in purchases)
+        {
+            if (!supplierIds.Contains(S(purchase, "SupplierID"))) issues.Add($"Purchase {S(purchase, "PurchaseID")} refers to a missing supplier.");
+            if (!userIds.Contains(S(purchase, "UserID"))) issues.Add($"Purchase {S(purchase, "PurchaseID")} refers to a missing user.");
+        }
         foreach (var line in Read("PurchaseDetails"))
         {
             if (!purchaseIds.Contains(S(line, "PurchaseID"))) issues.Add($"Purchase detail {S(line, "PurchaseDetailID")} has no purchase header.");
             if (!productIds.Contains(S(line, "ProductID"))) issues.Add($"Purchase detail {S(line, "PurchaseDetailID")} refers to a missing product.");
         }
-        var categoryNames = Read("Categories").Select(c => S(c, "CategoryName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var categoryNames = categories.Select(c => S(c, "CategoryName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var product in products) if (S(product, "Category").Length > 0 && !categoryNames.Contains(S(product, "Category"))) issues.Add($"Product {S(product, "ProductID")} refers to a missing category.");
         var changes = new List<StoreMutation> { Audit("HEALTH_CHECK", "", $"Health check completed; {issues.Count} issue(s)", _session!.Username) };
         _store!.Apply(changes);
@@ -935,6 +1148,8 @@ public sealed class ImsApplication : IDisposable
         if (table.Equals("Users", StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("User-account exports are disabled to protect account credentials.");
         var rows = Read(table);
+        if (table.Equals("Sales", StringComparison.OrdinalIgnoreCase) && _session!.Role.Equals("STAFF", StringComparison.OrdinalIgnoreCase))
+            rows = rows.Where(row => S(row, "UserID").Equals(_session.UserID, StringComparison.OrdinalIgnoreCase)).ToList();
         if (table == "Products" && _session!.Role == "STAFF")
             rows = rows.Select(row => row.Where(kv => !kv.Key.Equals("PurchasePrice", StringComparison.OrdinalIgnoreCase))
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -1091,8 +1306,63 @@ public sealed class ImsApplication : IDisposable
     }
     private static string S(Dictionary<string, object?> row, string key) => row.TryGetValue(key, out var v) ? Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" : "";
     private static double N(Dictionary<string, object?> row, string key) => row.TryGetValue(key, out var value) ? Dbl(value) : 0;
-    private static double Dbl(object? value) => value is null ? 0 : double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Any, CultureInfo.InvariantCulture, out var d) ? d : 0;
-    private static double ParseDouble(string value) => double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var d) ? d : 0;
+    private static double SafeProduct(double left, double right)
+    {
+        double value = left * right;
+        return double.IsFinite(value) ? value : 0d;
+    }
+    private static double SafeDifference(double left, double right)
+    {
+        double value = left - right;
+        return double.IsFinite(value) ? value : 0d;
+    }
+    private static double SafeAggregate(IEnumerable<double> values)
+    {
+        double total = 0d;
+        foreach (double value in values)
+        {
+            if (!double.IsFinite(value)) continue;
+            double next = total + value;
+            if (!double.IsFinite(next)) return 0d;
+            total = next;
+        }
+        return total;
+    }
+    private static double Dbl(object? value)
+    {
+        if (value is null) return 0;
+        return double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Any,
+            CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) ? parsed : 0;
+    }
+
+    // Strict parsing is used for user-supplied transaction quantities/prices. Database
+    // reads keep using Dbl() so one malformed historical cell can still be diagnosed by health checks.
+    private static double InputNumber(object? value, string field, bool allowMissing = false)
+    {
+        string text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? "";
+        if (text.Length == 0)
+        {
+            if (allowMissing) return 0;
+            throw new InvalidOperationException($"Enter a valid {field.ToLowerInvariant()}.");
+        }
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) || !double.IsFinite(parsed))
+            throw new InvalidOperationException($"Enter a valid finite number for {field.ToLowerInvariant()}.");
+        return parsed;
+    }
+
+    private static DateTime RequiredInputDate(object? value, string field)
+    {
+        if (value is DateTime dateValue) return dateValue.Date;
+        string text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? "";
+        if (DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var exact))
+            return exact.Date;
+        if (DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var parsed))
+            return parsed.Date;
+        throw new InvalidOperationException($"Enter a valid {field.ToLowerInvariant()} in yyyy-mm-dd format.");
+    }
+
+    private static double ParseDouble(string value)
+        => double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : 0;
     private static string V(Dictionary<string, object?> p, string key) => p.TryGetValue(key, out var value) ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "" : "";
     private static DateTime DateOf(Dictionary<string, object?> row, string key) => ReadDate(row.GetValueOrDefault(key), DateTime.MinValue);
     private static DateTime ReadDate(object? value, DateTime fallback)
@@ -1149,6 +1419,46 @@ public sealed class ImsApplication : IDisposable
         JsonValueKind.Object => Obj(e), JsonValueKind.Array => e.EnumerateArray().Select(JsonValue).ToList(), _ => null
     };
     private static void RequireText(string value, string field) { if (string.IsNullOrWhiteSpace(value)) throw new InvalidOperationException(field + " is required."); }
+
+    public string CreateDataBridgeSnapshotJson()
+    {
+        lock (_gate)
+        {
+            RequireSession();
+            RequireRole("ADMIN", "MANAGER");
+            var snapshot = new Dictionary<string, List<Dictionary<string, object?>>>(StringComparer.OrdinalIgnoreCase);
+            string[] allowedTables = ["Products", "Categories", "Suppliers", "Customers", "Sales", "SaleDetails", "Purchases", "PurchaseDetails", "Inventory", "Expenses"];
+            foreach (string table in allowedTables)
+            {
+                var rows = Read(table);
+                if (table == "Customers")
+                {
+                    rows = rows.Select(row => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["CustomerID"] = row.GetValueOrDefault("CustomerID"),
+                        ["CustomerName"] = row.GetValueOrDefault("CustomerName"),
+                        ["TotalSpent"] = row.GetValueOrDefault("TotalSpent")
+                    }).ToList();
+                }
+                else if (table == "Suppliers")
+                {
+                    rows = rows.Select(row => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["SupplierID"] = row.GetValueOrDefault("SupplierID"),
+                        ["SupplierName"] = row.GetValueOrDefault("SupplierName"),
+                        ["TotalPurchases"] = row.GetValueOrDefault("TotalPurchases")
+                    }).ToList();
+                }
+                snapshot[table] = rows;
+            }
+            return JsonSerializer.Serialize(new
+            {
+                createdAt = DateTimeOffset.Now,
+                source = _store!.BackendName,
+                tables = snapshot
+            });
+        }
+    }
 
     public void Dispose()
     {

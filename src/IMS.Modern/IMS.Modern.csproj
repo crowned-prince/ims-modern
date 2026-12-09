@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>IMS.Modern</AssemblyName>
     <RootNamespace>IMS.Modern</RootNamespace>
-    <Version>1.0.0-rc1</Version>
+    <Version>1.1.0-rc3</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />

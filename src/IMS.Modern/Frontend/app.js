@@ -24,7 +24,7 @@
   });
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const num = value => Number(value || 0);
+  const num = value => { const parsed = Number(value ?? 0); return Number.isFinite(parsed) ? parsed : 0; };
   const fmt = value => num(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
   const money = value => `${esc(state.dashboard?.settings?.CurrencySymbol || 'Rs')} ${fmt(value)}`;
   const localDate = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,10); };
@@ -102,6 +102,7 @@
     { label: 'INVENTORY', items: [['products','Products','▦'],['categories','Categories','◈'],['stock','Stock control','⇅'],['suppliers','Suppliers','▤']] },
     { label: 'COMMERCE', items: [['sales','Sales & POS','⌁'],['purchases','Purchases','↧'],['customers','Customers','♙'],['expenses','Expenses','◌']] },
     { label: 'INSIGHTS', items: [['reports','Reports & charts','▥']] },
+    { label: 'DATA TOOLS', items: [['databridge','DataBridge & AI','⇄']] },
     { label: 'ADMINISTRATION', items: [['users','User accounts','♧'],['audit','Audit log','☷'],['settings','Settings & backup','⚙']] }
   ];
   function pageAllowed(page) {
@@ -123,7 +124,7 @@
   async function navigate(page) {
     if (!pageAllowed(page)) { toast('Your account cannot open that section.', 'error'); return; }
     state.page = page; renderNav();
-    const names = {dashboard:'Dashboard',products:'Products',categories:'Categories',stock:'Stock control',sales:'Sales & POS',purchases:'Purchases',customers:'Customers',suppliers:'Suppliers',expenses:'Expenses',reports:'Reports & charts',users:'User accounts',audit:'Audit log',settings:'Settings & backup'};
+    const names = {dashboard:'Dashboard',products:'Products',categories:'Categories',stock:'Stock control',sales:'Sales & POS',purchases:'Purchases',customers:'Customers',suppliers:'Suppliers',expenses:'Expenses',reports:'Reports & charts',databridge:'DataBridge & AI',users:'User accounts',audit:'Audit log',settings:'Settings & backup'};
     $('#pageTitle').textContent = names[page] || 'Dashboard';
     $('#breadcrumb').textContent = `IMS MODERN / ${page.toUpperCase()}`;
     try {
@@ -134,6 +135,8 @@
       else if (page === 'sales') await renderSales();
       else if (page === 'purchases') await renderPurchases();
       else if (page === 'users') await renderUsers();
+      else if (page === 'audit') await renderAudit();
+      else if (page === 'databridge') renderDataBridgeHome();
       else await renderTablePage(page);
     } catch (e) { toast(e.message, 'error'); $('#pageContent').innerHTML = `<div class="panel empty-state"><strong>Could not load this section</strong>${esc(e.message)}</div>`; }
   }
@@ -154,14 +157,14 @@
       ['Out of stock', fmt(s.outOfStock), 'Active products with zero stock', 'orange', '○'],
       ['Monthly purchases', money(s.purchasesMonth), 'Purchases recorded this month', 'blue', '↧'],
       ['Inventory cost value', money(s.inventoryCost), 'Current stock × purchase price', 'cyan', '◈']
-    ].filter(card => !isStaff || !['Profit today','Monthly purchases','Inventory cost value'].includes(card[0]));
+    ].filter(card => !isStaff || !['Sales today','Profit today','Monthly purchases','Inventory cost value'].includes(card[0]));
     const maxTrend = Math.max(1, ...data.trend.map(x => num(x.value)));
     const bars = data.trend.map(x => `<div class="bar-column"><span class="bar-value">${num(x.value) ? fmt(x.value) : ''}</span><div class="bar-track"><div class="bar-fill" style="height:${Math.max(2, num(x.value)/maxTrend*100)}%"></div></div><span class="bar-label">${esc(x.label)}</span></div>`).join('');
     const maxCat = Math.max(1, ...data.byCategory.map(x => num(isStaff ? x.stockUnits : x.stockValue)));
     const cats = data.byCategory.map(x => `<div class="category-row"><span class="category-name">${esc(x.category)} <small>· ${fmt(x.stockUnits)} units</small></span><span class="category-value">${isStaff ? fmt(x.stockUnits) + ' units' : money(x.stockValue)}</span><div class="progress-track"><div class="progress-fill" style="width:${num(isStaff ? x.stockUnits : x.stockValue)/maxCat*100}%"></div></div></div>`).join('') || '<div class="empty-state">No categories yet.</div>';
     const maxSalesCat = Math.max(1, ...data.categorySales.map(x => num(x.revenue)));
     const salesCats = data.categorySales.map(x => `<div class="category-row"><span class="category-name">${esc(x.category)}</span><span class="category-value">${money(x.revenue)}</span><div class="progress-track"><div class="progress-fill" style="width:${num(x.revenue)/maxSalesCat*100}%"></div></div></div>`).join('') || '<div class="empty-state">No category sales in this period.</div>';
-    const recent = data.recentSales.map(x => `<tr><td>${esc(x.invoice)}</td><td>${esc(x.customer)}</td><td>${esc(x.date)}</td><td>${money(x.total)}</td><td><button class="small-button" data-action="open-invoice" data-id="${esc(x.saleId)}">View</button></td></tr>`).join('');
+    const recent = data.recentSales.map(x => `<tr><td>${esc(x.invoice)}</td><td>${esc(x.customer)}</td><td>${esc(x.date)}</td><td>${isStaff ? '—' : money(x.total)}</td><td><button class="small-button" data-action="open-invoice" data-id="${esc(x.saleId)}">View</button></td></tr>`).join('');
     const low = data.lowRows.map(x => `<tr><td>${esc(x.product)}</td><td>${esc(x.category)}</td><td>${fmt(x.stock)}</td><td>${fmt(x.min)}</td><td>${statusPill(x.status)}</td></tr>`).join('');
     const periods = [['TODAY','Today'],['7D','7 days'],['30D','30 days'],['90D','90 days'],['MTD','MTD'],['LASTM','Last month'],['12M','12 months'],['YTD','YTD'],['ALL','All time']];
     const periodButtons = periods.map(([key,label]) => `<button class="small-button ${state.dashboardPeriod===key?'period-active':''}" data-action="dashboard-period" data-period="${key}">${label}</button>`).join('');
@@ -283,13 +286,28 @@
   }
 
   async function startTransaction(kind) {
-    const [products,customers,suppliers]=await Promise.all([loadRows('Products'),loadRows('Customers'),loadRows('Suppliers')]);
+    const [products,customers,suppliers]=await Promise.all([
+      loadRows('Products'),
+      loadRows('Customers'),
+      kind === 'purchase' ? loadRows('Suppliers') : Promise.resolve([])
+    ]);
     state.lookups={products,customers,suppliers}; state.cart=[]; state.transaction=kind;
-    const partyOptions=kind==='sale'?customers.map(c=>`<option value="${esc(c.CustomerID)}" ${c.CustomerID==='CUS-00000'?'selected':''}>${esc(c.CustomerName)}</option>`).join(''):suppliers.map(s=>`<option value="${esc(s.SupplierID)}">${esc(s.SupplierName)}</option>`).join('');
+    const saleCustomer = customers.find(c => c.CustomerID === 'CUS-00000') || customers[0] || null;
+    const defaultSupplier = suppliers.find(s => String(s.Status || 'Active').toLowerCase() === 'active') || suppliers[0] || null;
+    const partyOptions = kind === 'sale'
+      ? customers.map(c => `<option value="${esc(c.CustomerID)}" ${c.CustomerID === saleCustomer?.CustomerID ? 'selected' : ''}>${esc(c.CustomerName)}</option>`).join('')
+      : suppliers.map(s => `<option value="${esc(s.SupplierID)}" ${s.SupplierID === defaultSupplier?.SupplierID ? 'selected' : ''}>${esc(s.SupplierName)}</option>`).join('');
+    const partyMissing = kind === 'sale' ? !saleCustomer : !defaultSupplier;
     const productOptions=products.filter(p=>p.Status==='Active').map(p=>`<option value="${esc(p.ProductID)}">${esc(p.ProductName)} · ${fmt(p.Stock)} available</option>`).join('');
     const dateField=kind==='purchase'?`<label class="form-field"><span>Purchase date</span><input class="field-input" type="date" name="purchaseDate" value="${localDate()}"></label>`:'';
     const lineFields=kind==='sale'?`<label class="form-field product-choice"><span>Product</span><select class="field-select" id="lineProduct"><option value="">Select product…</option>${productOptions}</select></label><label class="form-field"><span>Qty</span><input class="field-input" id="lineQty" type="number" step="0.01" min="0.01" value="1"></label><label class="form-field"><span>Unit price</span><input class="field-input" id="linePrice" type="number" step="0.01" min="0" value="0"></label><label class="form-field"><span>Discount</span><input class="field-input" id="lineDiscount" type="number" step="0.01" min="0" value="0"></label>`:`<label class="form-field product-choice"><span>Product</span><select class="field-select" id="lineProduct"><option value="">Select product…</option>${productOptions}</select></label><label class="form-field"><span>Qty</span><input class="field-input" id="lineQty" type="number" step="0.01" min="0.01" value="1"></label><label class="form-field"><span>Unit cost</span><input class="field-input" id="linePrice" type="number" step="0.01" min="0" value="0"></label>`;
     modal(kind==='sale'?'New sale':'New purchase',kind==='sale'?'Build an invoice. Stock is checked again before it is saved.':'Record supplier stock received.',`<form id="transactionForm">${kind==='sale'?`<div class="barcode-scanner"><label class="form-field"><span>Barcode scanner / quick add</span><input class="field-input" id="barcodeScan" inputmode="none" autocomplete="off" placeholder="Scan barcode and press Enter"></label><small>Scans add one unit at the current selling price.</small></div>`:''}<div class="form-grid"><label class="form-field"><span>${kind==='sale'?'Customer':'Supplier'} *</span><select class="field-select" name="partyId" required><option value="">Select ${kind==='sale'?'customer':'supplier'}…</option>${partyOptions}</select></label>${dateField}</div><div class="line-entry ${kind==='purchase'?'purchase':''}">${lineFields}<button class="secondary-button" type="button" data-action="add-cart-line">Add line</button></div><div id="cartArea" class="cart-list"><div class="empty-state">Your cart is empty.</div></div>${kind==='sale'?`<div class="form-grid"><label class="form-field"><span>Invoice discount</span><input class="field-input" name="invoiceDiscount" type="number" min="0" step="0.01" value="0"></label></div>`:''}<div class="cart-total"><span>Subtotal</span><strong id="cartSubtotal">${money(0)}</strong></div><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal">Cancel</button><button class="primary-button" type="submit">${kind==='sale'?'Complete sale':'Complete purchase'}</button></div></form>`,{wide:true});
+    const partySelect = $('#transactionForm select[name=partyId]');
+    // Set the actual DOM value after modal insertion. This is more reliable than
+    // relying only on an <option selected> attribute when the modal is reused.
+    if (!partyMissing && partySelect) {
+      partySelect.value = kind === 'sale' ? String(saleCustomer?.CustomerID || '') : String(defaultSupplier?.SupplierID || '');
+    }
     $('#lineProduct').addEventListener('change',e=>{const p=products.find(x=>x.ProductID===e.target.value);$('#linePrice').value=kind==='sale'?num(p?.SellingPrice):num(p?.PurchasePrice)});
     if (kind === 'sale') {
       $('#barcodeScan').addEventListener('keydown', e => {
@@ -308,11 +326,50 @@
         e.currentTarget.focus();
       });
     }
-    $('#transactionForm').addEventListener('submit',async e=>{
-      e.preventDefault(); if(!state.cart.length){toast('Add at least one line first.','error');return;}
-      const form=Object.fromEntries(new FormData(e.currentTarget));
-      const payload=kind==='sale'?{customerId:form.partyId,invoiceDiscount:num(form.invoiceDiscount),lines:state.cart.map(x=>({productId:x.productId,quantity:x.quantity,price:x.price,discount:x.discount}))}:{supplierId:form.partyId,purchaseDate:form.purchaseDate,lines:state.cart.map(x=>({productId:x.productId,quantity:x.quantity,unitCost:x.price}))};
-      try{const result=await api(kind==='sale'?'sales.complete':'purchases.complete',payload);closeModal();if(kind==='sale')await showInvoice(result.saleId);else toast(`Purchase ${result.purchaseId} saved.`);await navigate(kind==='sale'?'sales':'purchases');}catch(err){toast(err.message,'error');}
+    if (partyMissing) {
+      const select = $('#transactionForm select[name=partyId]');
+      select.innerHTML = `<option value="">No ${kind === 'sale' ? 'customer' : 'supplier'} records available — add one first</option>`;
+      select.disabled = true;
+      toast(kind === 'sale' ? 'No customer record is available. Create a customer first.' : 'No supplier is available. Create a supplier before recording a purchase.', 'error');
+    }
+    $('#transactionForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const formElement = e.currentTarget;
+      const submitButton = formElement.querySelector('button[type="submit"]');
+      if (submitButton.disabled) return;
+      const partySelect = formElement.querySelector('select[name="partyId"]');
+      const partyId = String(partySelect?.value || '').trim();
+      const partyRows = kind === 'sale' ? state.lookups.customers : state.lookups.suppliers;
+      const partyKey = kind === 'sale' ? 'CustomerID' : 'SupplierID';
+      const selectedParty = partyRows.find(row => String(row[partyKey] || '').trim() === partyId);
+      if (!partyId || !selectedParty) {
+        toast(kind === 'sale' ? 'Choose a valid customer from the customer list before completing the sale.' : 'Choose a valid supplier from the supplier list before completing the purchase.', 'error');
+        partySelect?.focus();
+        return;
+      }
+      if (!state.cart.length) { toast('Add at least one product to the cart first.', 'error'); return; }
+
+      // Freeze a copy for this request. The visible cart is preserved if validation or saving fails.
+      const form = Object.fromEntries(new FormData(formElement));
+      const lines = state.cart.map(x => ({ ...x }));
+      const payload = kind === 'sale'
+        ? { customerId: partyId, invoiceDiscount: num(form.invoiceDiscount), lines: lines.map(x => ({ productId: x.productId, quantity: x.quantity, price: x.price, discount: x.discount })) }
+        : { supplierId: partyId, purchaseDate: form.purchaseDate, lines: lines.map(x => ({ productId: x.productId, quantity: x.quantity, unitCost: x.price })) };
+
+      submitButton.disabled = true;
+      const originalText = submitButton.textContent;
+      submitButton.textContent = kind === 'sale' ? 'Saving sale…' : 'Saving purchase…';
+      try {
+        const result = await api(kind === 'sale' ? 'sales.complete' : 'purchases.complete', payload);
+        closeModal();
+        if (kind === 'sale') await showInvoice(result.saleId);
+        else toast(`Purchase ${result.purchaseId} saved.`);
+        await navigate(kind === 'sale' ? 'sales' : 'purchases');
+      } catch (err) {
+        submitButton.disabled = false;
+        submitButton.textContent = originalText;
+        toast(err.message, 'error');
+      }
     });
     renderCart(kind);
   }
@@ -320,10 +377,19 @@
     const id=$('#lineProduct').value; const product=state.lookups.products.find(p=>p.ProductID===id);
     if(!product){toast('Select a product first.','error');return;}
     const qty=num($('#lineQty').value),price=num($('#linePrice').value),discount=num($('#lineDiscount')?.value);
-    if(qty<=0||price<0){toast('Enter a valid quantity and price.','error');return;}
-    if(state.transaction==='sale'&&qty>num(product.Stock)){toast(`Only ${fmt(product.Stock)} units are available for that item.`,'error');return;}
-    const existing=state.cart.find(x=>x.productId===id);
-    if(existing){existing.quantity+=qty;existing.discount+=discount;existing.price=price;}
+    if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price < 0 || discount < 0) {
+      toast('Enter a valid quantity, price and discount.', 'error'); return;
+    }
+    const existing=state.cart.find(x=>x.productId===id && num(x.price)===price);
+    const alreadyInCart = state.cart.filter(x=>x.productId===id).reduce((sum,line)=>sum+num(line.quantity),0);
+    if (state.transaction === 'sale' && qty + alreadyInCart > num(product.Stock)) {
+      toast(`Only ${fmt(product.Stock)} units are available in total for that item.`, 'error'); return;
+    }
+    if (state.transaction === 'sale' && discount > qty * price) {
+      toast('The line discount cannot exceed this line amount.', 'error'); return;
+    }
+    // Merge only lines with the same unit price; changing price must not rewrite the old cart quantity.
+    if(existing){existing.quantity+=qty;existing.discount+=discount;}
     else state.cart.push({productId:id,name:product.ProductName,quantity:qty,price,discount});
     renderCart(state.transaction);
   }
@@ -373,10 +439,33 @@
     $('#pageContent').innerHTML=`<div class="page-heading"><div><h3>Settings & backup</h3><p>Store identity, tax configuration and local backup controls.</p></div></div><div class="settings-grid"><section class="panel"><div class="panel-header"><div><h3>Store settings</h3><p>These values appear in totals and invoices.</p></div></div><form id="settingsForm"><div class="form-grid"><label class="form-field full-span"><span>Shop name</span><input class="field-input" name="ShopName" value="${esc(s.ShopName)}"></label><label class="form-field full-span"><span>Address</span><textarea class="field-textarea" name="ShopAddress">${esc(s.ShopAddress)}</textarea></label><label class="form-field"><span>Phone</span><input class="field-input" name="ShopPhone" value="${esc(s.ShopPhone)}"></label><label class="form-field"><span>Currency symbol</span><input class="field-input" name="CurrencySymbol" value="${esc(s.CurrencySymbol)}"></label><label class="form-field"><span>Enable tax</span><select class="field-select" name="TaxEnabled"><option ${s.TaxEnabled==='No'?'selected':''}>No</option><option ${s.TaxEnabled==='Yes'?'selected':''}>Yes</option></select></label><label class="form-field"><span>Tax rate (%)</span><input class="field-input" name="TaxRate" type="number" min="0" max="100" step="0.01" value="${esc(s.TaxRate)}"></label><label class="form-field"><span>Auto backup</span><select class="field-select" name="AutoBackup"><option ${s.AutoBackup==='Yes'?'selected':''}>Yes</option><option ${s.AutoBackup==='No'?'selected':''}>No</option></select></label><label class="form-field full-span"><span>Invoice footer</span><input class="field-input" name="InvoiceFooter" value="${esc(s.InvoiceFooter)}"></label></div><div class="modal-actions"><button class="primary-button">Save settings</button></div></form></section><section class="panel"><div class="panel-header"><div><h3>Backups</h3><p>Make a timestamped backup of the connected data source.</p></div></div><p class="muted-cell" style="font-size:12px;line-height:1.7">Backups are placed in your Documents folder under <strong>IMS Backups</strong>. For Excel mode, a copy of the workbook is saved. For SQLite mode, a database copy is saved.</p><button class="primary-button" data-action="create-backup">Create backup now <span>↗</span></button><p class="muted-cell" style="font-size:11px">Backup folder: ${esc(backupData.folder)}</p><div class="data-table-wrap backup-table"><table class="data-table"><thead><tr><th>Backup file</th><th>Modified</th><th>Size</th><th></th></tr></thead><tbody>${backupRows||'<tr><td colspan="4">No backup files yet.</td></tr>'}</tbody></table></div><div style="height:20px"></div><div class="panel-header"><div><h3>Security</h3><p>Change your own sign-in password.</p></div></div><button class="secondary-button" data-action="password">Change password</button><div style="height:20px"></div><div class="panel-header"><div><h3>System health</h3><p>Check IDs, stock values and transaction references.</p></div></div><button class="secondary-button" data-action="health-check">Run health check</button></section></div>`;
     $('#settingsForm').addEventListener('submit',async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));try{await api('settings.save',{values});toast('Settings saved.');await renderSettings();}catch(err){toast(err.message,'error')}});
   }
+  function renderDataBridgeHome() {
+    $('#pageContent').innerHTML = `<div class="page-heading"><div><h3>IMS DataBridge</h3><p>Import, inspect, clean, combine and analyze business data without modifying the live IMS store.</p></div></div>
+      <div class="stats-grid">
+        <div class="stat-card cyan"><span class="stat-icon">⇄</span><div class="stat-label">DATA PREPARATION</div><div class="stat-value">Import & combine</div><div class="stat-note">CSV, Excel, JSON, Parquet and SQL source datasets</div></div>
+        <div class="stat-card blue"><span class="stat-icon">⌕</span><div class="stat-label">IMS INTEGRATION</div><div class="stat-value">Schema-aware</div><div class="stat-note">Inspect actual tables, map fields and validate copy imports</div></div>
+        <div class="stat-card green"><span class="stat-icon">✦</span><div class="stat-label">LOCAL AI ANALYST</div><div class="stat-value">Ask your data</div><div class="stat-note">Read-only SQL analysis through a local Ollama model</div></div>
+      </div>
+      <section class="panel"><div class="panel-header"><div><h3>Analyze the connected IMS data</h3><p>A sanitized, read-only snapshot of products, categories, customers (without contact details), suppliers (without contact details), sales, purchases, stock movements and expenses is sent to the local DataBridge workspace. User accounts, password hashes, settings and audit log are excluded.</p></div></div>
+      <div class="modal-actions"><button class="primary-button" data-action="open-databridge">Open DataBridge <span>↗</span></button></div>
+      <p class="muted-cell" style="font-size:12px;line-height:1.7">DataBridge runs locally on this PC in a temporary, ticket-protected session. Imports and exports produce staged copies; they do not automatically edit the live workbook or database. The AI Analyst requires Ollama and a model to be installed locally.</p></section>`;
+  }
+
   async function renderAudit() {
-    const rows=await loadRows('AuditLog');state.rows=rows;
-    const body=[...rows].reverse().slice(0,500).map(x=>`<tr><td>${dateText(x.LogDate)}</td><td>${esc(x.LogTime)}</td><td>${esc(x.Username)}</td><td>${esc(x.Action)}</td><td>${esc(x.RecordID)}</td><td>${esc(x.Description)}</td></tr>`).join('');
-    $('#pageContent').innerHTML=`<div class="page-heading"><div><h3>Audit log</h3><p>Recent system activity recorded by the modern client and transaction services.</p></div><button class="secondary-button" data-action="export-table" data-table="AuditLog">Export CSV</button></div><div class="panel"><div class="data-table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Time</th><th>User</th><th>Action</th><th>Record</th><th>Description</th></tr></thead><tbody>${body||'<tr><td colspan="6">No audit records.</td></tr>'}</tbody></table></div></div>`;
+    const rows = await loadRows('AuditLog');
+    state.rows = rows;
+    const draw = (filteredRows) => {
+      const body = filteredRows.slice(0, 500).map(x => `<tr><td>${dateText(x.LogDate)}</td><td>${esc(x.LogTime)}</td><td>${esc(x.Username)}</td><td>${esc(x.Action)}</td><td>${esc(x.RecordID)}</td><td>${esc(x.Description)}</td></tr>`).join('');
+      $('#auditRows').innerHTML = body || '<tr><td colspan="6">No matching audit records.</td></tr>';
+      $('#auditCount').textContent = `${filteredRows.length} records`;
+    };
+    $('#pageContent').innerHTML = `<div class="page-heading"><div><h3>Audit log</h3><p>Recent system activity recorded by the modern client and transaction services.</p></div><div class="page-actions"><input class="search-input" id="auditSearch" type="search" placeholder="Search activity…" aria-label="Search audit log"><button class="secondary-button" data-action="refresh">Refresh</button><button class="secondary-button" data-action="export-table" data-table="AuditLog">Export CSV</button></div></div><div class="panel"><div class="table-tools"><span id="auditCount" class="table-count"></span><span class="muted-cell">Newest first · showing up to 500 rows</span></div><div class="data-table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Time</th><th>User</th><th>Action</th><th>Record</th><th>Description</th></tr></thead><tbody id="auditRows"></tbody></table></div></div>`;
+    draw(rows);
+    $('#auditSearch').addEventListener('input', e => {
+      const query = e.currentTarget.value.trim().toLowerCase();
+      draw(query ? rows.filter(row => [row.LogDate, row.LogTime, row.Username, row.Action, row.RecordID, row.Description]
+        .some(value => String(value ?? '').toLowerCase().includes(query))) : rows);
+    });
   }
 
   function openPasswordForm() {
@@ -416,6 +505,11 @@
       case 'add-user': await openUserForm();break;
       case 'edit-user': await openUserForm(btn.dataset.id);break;
       case 'run-report': await runReport();break;
+      case 'open-databridge':
+        btn.disabled = true; btn.textContent = 'Starting DataBridge…';
+        try { await api('databridge.open'); }
+        catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = 'Open DataBridge ↗'; }
+        break;
       case 'password': openPasswordForm();break;
       case 'create-backup': try{const x=await api('backup.create');toast(`Backup created: ${x.path}`);await renderSettings();}catch(e){toast(e.message,'error');}break;
       case 'delete-backup': if(confirm(`Delete backup ${btn.dataset.name}? This cannot be undone.`)){try{await api('backup.delete',{name:btn.dataset.name});toast('Backup deleted.');await renderSettings();}catch(e){toast(e.message,'error');}}break;
